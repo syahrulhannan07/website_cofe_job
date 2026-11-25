@@ -5,6 +5,7 @@ import layananProfil from '../../../layanan/layananProfil';
 import BagianPendidikan from '../../profil/komponen/BagianPendidikan';
 import BagianKeahlian from '../../profil/komponen/BagianKeahlian';
 import BagianPengalaman from '../../profil/komponen/BagianPengalaman';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const FieldTextarea = ({ label, field, value, onChange, onBlur, placeholder, rows = 5 }) => (
     <div className="bg-[#C69C6D] rounded-lg p-5 flex flex-col gap-3 w-full">
@@ -60,6 +61,7 @@ const FieldSelect = ({ label, field, value, isEditing, onChange, options }) => (
 );
 
 const Step3Profile = ({ data, onChange }) => {
+    const interaksi = useInteraksi();
     const [profilData, setProfilData] = useState(null);
     const [loadingProfil, setLoadingProfil] = useState(true);
 
@@ -135,9 +137,9 @@ const Step3Profile = ({ data, onChange }) => {
             console.error("Gagal update info dasar:", error);
             if (error.response?.data?.errors) {
                 const pesanError = Object.values(error.response.data.errors).flat().join("\n");
-                alert("Kesalahan Validasi:\n" + pesanError);
+                interaksi.galat("Kesalahan Validasi:\n" + pesanError);
             } else {
-                alert("Gagal menyimpan data.");
+                interaksi.galat("Gagal menyimpan data.");
             }
         }
     };
@@ -152,13 +154,13 @@ const Step3Profile = ({ data, onChange }) => {
         const file = e.target.files[0];
         if (file) {
             if (file.size > 2 * 1024 * 1024) {
-                alert("Ukuran file terlalu besar! Maksimal 2MB.");
+                interaksi.galat("Ukuran file terlalu besar! Maksimal 2MB.");
                 return;
             }
 
             const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg'];
             if (!allowedTypes.includes(file.type)) {
-                alert("Format file tidak didukung! Gunakan JPG atau PNG.");
+                interaksi.galat("Format file tidak didukung! Gunakan JPG atau PNG.");
                 return;
             }
 
@@ -173,11 +175,11 @@ const Step3Profile = ({ data, onChange }) => {
                         ...prev,
                         foto_profil: respons.data.foto_profil
                     }));
-                    alert("Foto profil berhasil diperbarui!");
+                    interaksi.sukses("Foto profil berhasil diperbarui!");
                 }
             } catch (error) {
                 console.error("Gagal mengunggah foto profil:", error);
-                alert("Gagal mengunggah foto profil ke server. Pastikan koneksi stabil.");
+                interaksi.galat("Gagal mengunggah foto profil ke server. Pastikan koneksi stabil.");
             } finally {
                 setUploadingFoto(false);
                 e.target.value = '';

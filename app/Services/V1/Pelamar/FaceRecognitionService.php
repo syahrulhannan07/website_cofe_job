@@ -18,8 +18,8 @@ class FaceRecognitionService
         $this->apiKey = config('services.faceplusplus.api_key');
         $this->apiSecret = config('services.faceplusplus.api_secret');
         $this->apiUrl = config('services.faceplusplus.api_url', 'https://api-us.faceplusplus.com');
-        // Ambang batas ketat standar: minimal 85.0%
-        $this->threshold = (float) config('services.faceplusplus.threshold', 85.0);
+        // Ambang batas kelulusan diambil dari konfigurasi (default 80.0%)
+        $this->threshold = (float) config('services.faceplusplus.threshold', 80.0);
     }
 
     /**
@@ -169,23 +169,13 @@ class FaceRecognitionService
                 }
             }
 
-            // 4. Kalkulasi Ambang Batas (Threshold) Ketat
+            // 4. Ambang batas kelulusan sepenuhnya dikendalikan oleh FACEPLUSPLUS_THRESHOLD.
             $confidence = (float) ($data['confidence'] ?? 0);
-            $thresholds = $data['thresholds'] ?? [];
+            $ambangLulus = $this->threshold;
 
-            // Face++ standard FAR thresholds:
-            // 1e-3 (FAR 0.1%): ~62-65% (Terlalu longgar, dilarang dipakai)
-            // 1e-4 (FAR 0.01%): ~69-72%
-            // 1e-5 (FAR 0.001%): ~74-78% (Tingkat keamanan tinggi biometrik)
-            // Sistem memperketat ambang batas minimal ke 85.0% atau (1e-5 + 5.0%), ambil yang tertinggi
-            $strictMinThreshold = max($this->threshold, 85.0);
-            if (isset($thresholds['1e-5'])) {
-                $strictMinThreshold = max($strictMinThreshold, (float) $thresholds['1e-5'] + 5.0);
-            }
-
-            $isMatch = $confidence >= $strictMinThreshold;
+            $isMatch = $confidence >= $ambangLulus;
             $confidenceRounded = round($confidence, 1);
-            $thresholdRounded = round($strictMinThreshold, 1);
+            $thresholdRounded = round($ambangLulus, 1);
 
 
             return [
@@ -193,7 +183,7 @@ class FaceRecognitionService
                 'confidence' => $confidenceRounded,
                 'threshold' => $thresholdRounded,
                 'message' => $isMatch 
-                    ? "Verifikasi wajah berhasil! Tingkat kemiripan: {$confidenceRounded}% (ambang batas ketat: {$thresholdRounded}%)." 
+                    ? "Verifikasi wajah berhasil! Tingkat kemiripan: {$confidenceRounded}% (ambang batas: {$thresholdRounded}%)." 
                     : "Verifikasi wajah tidak cocok. Tingkat kemiripan hanya {$confidenceRounded}% (ambang batas minimal: {$thresholdRounded}%). Pastikan Anda adalah pemilik profil akun ini dan wajah terlihat jelas di kamera.",
                 'face_detected' => true,
             ];

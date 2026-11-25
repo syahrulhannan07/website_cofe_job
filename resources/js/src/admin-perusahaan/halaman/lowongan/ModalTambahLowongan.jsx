@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../../layanan/api';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 // Icons
 import PeringatanIcon from '../../aset/lowongan/peringantan.svg';
@@ -8,6 +9,7 @@ import DropdownIcon from '../../aset/lowongan/dropdown.svg';
 import TipsIcon from '../../aset/lowongan/tips.svg';
 
 const ModalTambahLowongan = ({ isOpen, onClose, onSuccess }) => {
+    const interaksi = useInteraksi();
     const [loading, setLoading] = useState(false);
     const [profileIncomplete, setProfileIncomplete] = useState(false);
     const [formData, setFormData] = useState({
@@ -107,7 +109,7 @@ const ModalTambahLowongan = ({ isOpen, onClose, onSuccess }) => {
             });
         } catch (error) {
             console.error("Gagal menyimpan lowongan:", error);
-            alert(error.response?.data?.message || "Terjadi kesalahan");
+            interaksi.galat(error.response?.data?.message || "Terjadi kesalahan");
         } finally {
             setLoading(false);
         }

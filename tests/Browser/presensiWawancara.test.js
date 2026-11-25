@@ -28,13 +28,16 @@ before(async () => {
                     import Detail from '/resources/js/src/halaman/status_lamaran/DetailStatusLamaran.jsx';
                     import Table from '/resources/js/src/admin-perusahaan/halaman/wawancara/komponen/WawancaraTable.jsx';
                                         import Scheduling from '/resources/js/src/admin-perusahaan/halaman/wawancara/index.jsx';
+                    import { PenyediaInteraksi } from '/resources/js/src/komponen/umum/PenyediaInteraksi.jsx';
                     const table = new URLSearchParams(location.search).has('table');
                     const item = { id_wawancara: 7, tanggal_wawancara: '2026-11-01T08:00:00+07:00', status: 'Selesai', kandidat: {nama_lengkap: 'Pelamar Uji'}, lowongan: {posisi: 'Barista'}, presensi: ${JSON.stringify(attendance)} };
                     createRoot(document.getElementById('root')).render(new URLSearchParams(location.search).has('scheduling')
-                                            ? React.createElement(MemoryRouter, null, React.createElement(Scheduling))
+                                            ? React.createElement(PenyediaInteraksi, null, React.createElement(MemoryRouter, null, React.createElement(Scheduling)))
                                             : table
                         ? React.createElement(Table, { interviews: [item] })
-                        : React.createElement(MemoryRouter, { initialEntries: ['/lamaran/5?action=open_modal_wawancara'] }, React.createElement(Routes, null, React.createElement(Route, { path: '/lamaran/:id', element: React.createElement(Detail) }))));
+                        : React.createElement(PenyediaInteraksi, null,
+                            React.createElement(MemoryRouter, { initialEntries: ['/lamaran/5?action=open_modal_wawancara'] }, React.createElement(Routes, null, React.createElement(Route, { path: '/lamaran/:id', element: React.createElement(Detail) })))
+                          ));
                 `;
             },
         };
@@ -176,7 +179,8 @@ test('form jadwal menampilkan alasan validasi dan berhasil dikirim setelah diper
         await page.getByRole('button', { name: /Kirim Undangan Wawancara/ }).click();
         await expect(page.getByRole('heading', { name: 'Jadwal Wawancara Baru' })).toHaveCount(0);
         assert.equal(submissions, 2);
-        assert.deepEqual(dialogs, ['Undangan wawancara berhasil dikirim!']);
+        await expect(page.getByText('Undangan wawancara berhasil dikirim!', { exact: true })).toBeVisible();
+        assert.deepEqual(dialogs, []);
     } finally {
         await context.close();
     }

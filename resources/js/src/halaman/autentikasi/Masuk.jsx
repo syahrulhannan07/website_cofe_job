@@ -120,7 +120,7 @@ const Masuk = () => {
     };
 
     return (
-        <div className="wadah-halaman-masuk min-h-screen bg-[#F3EDE6] font-poppins flex flex-col overflow-x-hidden overflow-y-auto">
+        <div className="wadah-halaman-masuk min-h-screen bg-[#F3EDE6] font-poppins flex flex-col overflow-x-hidden overflow-y-auto pb-24 md:pb-0">
             <Navbar />
             
             {/* Main Content Area */}

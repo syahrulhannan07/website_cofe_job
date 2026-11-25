@@ -55,7 +55,7 @@ return [
         'api_key' => env('FACEPLUSPLUS_API_KEY'),
         'api_secret' => env('FACEPLUSPLUS_API_SECRET'),
         'api_url' => env('FACEPLUSPLUS_API_URL', 'https://api-us.faceplusplus.com'),
-        'threshold' => env('FACEPLUSPLUS_THRESHOLD', 85.0),
+        'threshold' => env('FACEPLUSPLUS_THRESHOLD', 80.0),
     ],
 
 ];

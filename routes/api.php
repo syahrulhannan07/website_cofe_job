@@ -23,8 +23,8 @@ Route::prefix('v1')->group(function () {
         Route::post('/daftar-pelamar', [RegisterController::class, 'daftarPelamar']);
         Route::post('/daftar-perusahaan', [RegisterController::class, 'daftarPerusahaan']);
         Route::post('/register/perusahaan', [RegisterController::class, 'registrasiPerusahaan']);
-        Route::post('/login', [LoginController::class, 'login']);
-        Route::post('/portal-pusat/login', [SuperAdminAuthController::class, 'login']); // [UPDATE LOGIC]
+        Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:login');
+        Route::post('/portal-pusat/login', [SuperAdminAuthController::class, 'login'])->middleware('throttle:login'); // [UPDATE LOGIC]
         Route::post('/google-auth', [LoginController::class, 'googleAuth']);
         
         // Forgot Password (Laravel Native)

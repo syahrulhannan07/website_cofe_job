@@ -101,7 +101,7 @@ const FloatingChatbot = ({ isLoggedIn, userRole }) => {
   }
 
   return (
-    <div className="fixed bottom-6 right-6 z-50">
+    <div className="fixed bottom-24 right-4 z-50 md:bottom-6 md:right-6">
       {/* Tooltip */}
       {showTooltip && !isOpen && (
         <div className="absolute bottom-14 right-0 w-auto max-w-xs mb-2 animate-fade-in">
@@ -134,7 +134,7 @@ const FloatingChatbot = ({ isLoggedIn, userRole }) => {
 
       {/* Floating Chatbot Popup */}
       {isOpen && (
-        <div className="fixed bottom-16 right-0 z-50 w-full max-w-sm md:max-w-md animate-slide-up">
+        <div className="fixed bottom-40 right-0 z-50 w-full max-w-sm md:bottom-16 md:max-w-md animate-slide-up">
           {/* Backdrop */}
           <div
             className="fixed inset-0 bg-black/20 backdrop-blur-sm z-[-1]"
@@ -152,7 +152,7 @@ const FloatingChatbot = ({ isLoggedIn, userRole }) => {
                 </div>
                 <div>
                   <p className="font-poppins font-semibold text-sm">Bantuan AI - CafeBot</p>
-                  <p className="text-xs opacity-80">Online • Biasanya balas dalam detik</p>
+                  <p className="text-xs opacity-80">Online</p>
                 </div>
               </div>
               <button

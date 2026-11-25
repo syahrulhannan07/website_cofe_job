@@ -3,8 +3,10 @@ import graduationCapIcon from '../../../aset/profil/Graduation Cap.png';
 import pencilIcon from '../../../aset/profil/Pencil.png';
 import backgroundVector from '../../../aset/profil/Vector.png';
 import layananProfil from '../../../layanan/layananProfil';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const BagianPendidikan = ({ initialData, onRefresh }) => {
+    const interaksi = useInteraksi();
     const [listPendidikan, setListPendidikan] = useState([]);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editId, setEditId] = useState(null);
@@ -57,13 +59,18 @@ const BagianPendidikan = ({ initialData, onRefresh }) => {
         } catch (error) {
             console.error("Gagal menyimpan pendidikan:", error);
             if (error.response?.data?.errors) {
-                alert("Gagal menyimpan: " + Object.values(error.response.data.errors).flat().join(", "));
+                interaksi.galat("Gagal menyimpan: " + Object.values(error.response.data.errors).flat().join(", "));
             }
         }
     };
 
     const handleHapus = async (id) => {
-        if (window.confirm("Hapus riwayat pendidikan ini?")) {
+        const setuju = await interaksi.konfirmasi({
+            judul: 'Hapus riwayat pendidikan',
+            pesan: 'Hapus riwayat pendidikan ini?',
+            teksSetuju: 'Ya, hapus',
+        });
+        if (setuju) {
             try {
                 await layananProfil.hapusPendidikan(id);
                 if (onRefresh) onRefresh();

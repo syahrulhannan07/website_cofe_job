@@ -16,6 +16,7 @@ import Daftar from '../halaman/autentikasi/Daftar';
 import AturUlangSandi from '../halaman/autentikasi/AturUlangSandi';
 import Melamar from '../halaman/melamar';
 import HalamanBantuanAi from '../halaman/bantuan-ai';
+import HalamanErrorKopi from '../komponen/umum/HalamanErrorKopi';
 
 // Fitur Admin Perusahaan
 import DashboardAdmin from '../admin-perusahaan/halaman/dashboard';
@@ -33,10 +34,19 @@ import KelolaAkunSuperAdmin from '../super-admin/halaman/kelola-akun';
 import HalamanDetailLowonganSuperAdmin from '../super-admin/halaman/kelola-akun/HalamanDetailLowonganSuperAdmin';
 
 
+const elemenGalat = (
+    <HalamanErrorKopi
+        code="500"
+        message="Halaman ini sedang tidak dapat ditampilkan."
+        subMessage="Terjadi kendala saat memuat halaman. Silakan muat ulang atau kembali ke beranda."
+    />
+);
+
 const ruter = createBrowserRouter([
     // --- Rute Publik (Pelamar) ---
     {
         path: '/',
+        errorElement: elemenGalat,
         element: <TataLetakUtama />,
         children: [
             { index: true, element: <Beranda /> },
@@ -68,6 +78,7 @@ const ruter = createBrowserRouter([
     // --- Rute Admin Perusahaan (Struktur Refactored) ---
     {
         path: '/admin',
+        errorElement: elemenGalat,
         element: <TataLetakAdmin />,
         children: [
             { index: true, element: <DashboardAdmin /> },
@@ -89,6 +100,7 @@ const ruter = createBrowserRouter([
     // Panel terproteksi — dengan layout sidebar Super Admin
     {
         path: '/super-admin',
+        errorElement: elemenGalat,
         element: <TataLetakSuperAdmin />,
         children: [
             { index: true,         element: <DashboardSuperAdmin /> },

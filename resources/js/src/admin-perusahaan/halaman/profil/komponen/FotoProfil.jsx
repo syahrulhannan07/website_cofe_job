@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Cropper from 'react-easy-crop';
 import api from '../../../../layanan/api';
 import { getCroppedImgBlob } from '../../../util/cropImage';
+import { useInteraksi } from '../../../../komponen/umum/PenyediaInteraksi';
 
 // Aset SVG
 import pencilSquareSvg      from '../../../aset/profil-perusahaan/PencilSquare.svg';
@@ -10,6 +11,7 @@ import iconVerifSvg         from '../../../aset/profil-perusahaan/Iconverif.svg'
 import placeholderProfilePng from '../../../aset/profil-perusahaan/placeholder_profile.png';
 
 const FotoProfil = ({ variants, data, onUpdate }) => {
+    const interaksi = useInteraksi();
     const fileInputRef = useRef(null);
     const [previewImage, setPreviewImage] = useState(null);
     const [isUploading, setIsUploading] = useState(false);
@@ -44,7 +46,7 @@ const FotoProfil = ({ variants, data, onUpdate }) => {
         if (file) {
             // [UPDATE LOGIC]
             if (file.size > 10 * 1024 * 1024) {
-                alert("Gagal mengunggah: Ukuran gambar terlalu besar");
+                interaksi.galat("Gagal mengunggah: Ukuran gambar terlalu besar");
                 return;
             }
             const reader = new FileReader();
@@ -63,7 +65,7 @@ const FotoProfil = ({ variants, data, onUpdate }) => {
             
             // [UPDATE LOGIC]
             if (croppedImageBlob.size > 10 * 1024 * 1024) {
-                alert("Gagal mengunggah: Ukuran gambar terlalu besar");
+                interaksi.galat("Gagal mengunggah: Ukuran gambar terlalu besar");
                 return;
             }
             
@@ -87,7 +89,7 @@ const FotoProfil = ({ variants, data, onUpdate }) => {
             console.error('Gagal memproses gambar:', error);
             // [UPDATE LOGIC]
             const errorMessage = error.response?.data?.message || 'Gagal memproses gambar. Silakan coba lagi.';
-            alert(errorMessage);
+            interaksi.galat(errorMessage);
         } finally {
             setIsUploading(false);
             setImageToCrop(null);

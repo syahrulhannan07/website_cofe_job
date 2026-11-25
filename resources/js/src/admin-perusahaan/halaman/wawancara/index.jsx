@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import api from '../../../layanan/api';
 import LoadingKopi from '../../../komponen/umum/LoadingKopi';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 // Components
 import WawancaraToolbar from './komponen/WawancaraToolbar';
@@ -11,6 +12,7 @@ import ModalJadwalWawancara from './komponen/ModalJadwalWawancara';
 
 const HalamanWawancara = () => {
     const location = useLocation();
+    const interaksi = useInteraksi();
     const [interviews, setInterviews] = useState([]);
     const [stats, setStats] = useState({ total_pelamar: 0, lamaran_diterima: 0 });
     const [loading, setLoading] = useState(true);
@@ -147,10 +149,10 @@ const HalamanWawancara = () => {
         try {
             if (modalMode === 'add') {
                 await api.post(`/admin/lamaran/${formData.id_lamaran}/wawancara`, payload);
-                alert('Undangan wawancara berhasil dikirim!'); // [UPDATE LOGIC]
+                interaksi.sukses('Undangan wawancara berhasil dikirim!');
             } else {
                 await api.put(`/admin/wawancara/${selectedId}`, payload);
-                alert('Jadwal wawancara berhasil diperbarui!'); // [UPDATE LOGIC]
+                interaksi.sukses('Jadwal wawancara berhasil diperbarui!');
             }
             setValidationErrors({}); // [UPDATE LOGIC]
             setShowModal(false);
@@ -174,22 +176,28 @@ const HalamanWawancara = () => {
     };
 
     const handleDelete = async (id) => {
-        if (window.confirm('Apakah Anda yakin ingin menghapus jadwal wawancara ini?')) {
-            try {
-                await api.delete(`/admin/wawancara/${id}`);
-                fetchData();
-            } catch (error) {
-                alert('Gagal menghapus jadwal');
-            }
+        const setuju = await interaksi.konfirmasi({
+            judul: 'Hapus jadwal wawancara',
+            pesan: 'Apakah Anda yakin ingin menghapus jadwal wawancara ini? Tindakan ini tidak dapat dibatalkan.',
+            teksSetuju: 'Ya, hapus',
+        });
+        if (!setuju) return;
+        try {
+            await api.delete(`/admin/wawancara/${id}`);
+            interaksi.sukses('Jadwal wawancara dihapus.');
+            fetchData();
+        } catch (error) {
+            interaksi.galat('Gagal menghapus jadwal wawancara.');
         }
     };
 
     const handleSelesai = async (id) => {
         try {
             await api.post(`/admin/wawancara/${id}/selesai`);
+            interaksi.sukses('Status wawancara diperbarui.');
             fetchData();
         } catch (error) {
-            alert('Gagal memperbarui status');
+            interaksi.galat('Gagal memperbarui status wawancara.');
         }
     };
 

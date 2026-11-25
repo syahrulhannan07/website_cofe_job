@@ -284,7 +284,7 @@ const Daftar = () => {
     };
 
     return (
-        <div className="wadah-halaman-daftar min-h-screen bg-[#F3EDE6] font-poppins flex flex-col overflow-x-hidden overflow-y-auto">
+        <div className="wadah-halaman-daftar min-h-screen bg-[#F3EDE6] font-poppins flex flex-col overflow-x-hidden overflow-y-auto pb-24 md:pb-0">
             <Navbar />
 
             {/* Main Content Area */}
@@ -620,7 +620,7 @@ const Daftar = () => {
 
                                         <div className="grup-input">
                                             <label className="label-input block text-[15px] text-[#4B2E2B] font-semibold mb-2">Titik lokasi di peta</label>
-                                            <div className="overflow-hidden rounded-xl border border-[#4B2E2B]">
+                                            <div className="relative z-0 overflow-hidden rounded-xl border border-[#4B2E2B]">
                                                 <MapLokasi
                                                     latitude={markerPos?.lat ?? PUSAT_INDRAMAYU.lat}
                                                     longitude={markerPos?.lng ?? PUSAT_INDRAMAYU.lng}

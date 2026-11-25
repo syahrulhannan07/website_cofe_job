@@ -3,8 +3,10 @@ import buildingIcon from '../../../aset/profil/Building.png';
 import plusIcon from '../../../aset/profil/Plus Math.png';
 import backgroundVector from '../../../aset/profil/Vector.png';
 import layananProfil from '../../../layanan/layananProfil';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const BagianPengalaman = ({ initialData, onRefresh }) => {
+    const interaksi = useInteraksi();
     const [listPengalaman, setListPengalaman] = useState([]);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editId, setEditId] = useState(null);
@@ -57,13 +59,18 @@ const BagianPengalaman = ({ initialData, onRefresh }) => {
         } catch (error) {
             console.error("Gagal menyimpan pengalaman:", error);
             if (error.response?.data?.errors) {
-                alert("Gagal menyimpan: " + Object.values(error.response.data.errors).flat().join(", "));
+                interaksi.galat("Gagal menyimpan: " + Object.values(error.response.data.errors).flat().join(", "));
             }
         }
     };
 
     const handleHapus = async (id) => {
-        if (window.confirm("Hapus riwayat pengalaman ini?")) {
+        const setuju = await interaksi.konfirmasi({
+            judul: 'Hapus riwayat pengalaman',
+            pesan: 'Hapus riwayat pengalaman ini?',
+            teksSetuju: 'Ya, hapus',
+        });
+        if (setuju) {
             try {
                 await layananProfil.hapusPengalaman(id);
                 if (onRefresh) onRefresh();

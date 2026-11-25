@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, ScrollRestoration } from 'react-router-dom';
 import Navbar from '../komponen/umum/Navbar';
 import Footer from '../komponen/umum/Footer';
 import FloatingChatbot from '../komponen/umum/FloatingChatbot';
@@ -17,6 +17,7 @@ const TataLetakUtama = () => {
 
     return (
         <div className="min-h-screen bg-[#F3EDE6] flex flex-col justify-between items-center overflow-x-hidden">
+            <ScrollRestoration />
             <div className="w-full flex-1 flex flex-col items-center">
                 <div id="app-navbar" className="w-full">
                     <Navbar />
@@ -24,7 +25,7 @@ const TataLetakUtama = () => {
                 {/* Outlet menampilkan halaman aktif sesuai rute */}
                 <Outlet />
             </div>
-            <div id="app-footer" className="w-full">
+            <div id="app-footer" className="w-full bg-[#4b2e2b] pb-24 md:pb-0">
                 <Footer />
             </div>
             {/* Floating Chatbot - only for logged-in pelamar on specific pages */}

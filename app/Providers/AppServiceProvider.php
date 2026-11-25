@@ -25,6 +25,18 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('face-verification', fn (Request $request) => Limit::perMinute(5)
             ->by('face:' . ($request->user()?->getAuthIdentifier() ?? $request->ip())));
 
+        RateLimiter::for('login', function (Request $request) {
+            $limits = [Limit::perMinute(5)->by('login-ip:' . $request->ip())];
+
+            $identitas = $request->input('email', $request->input('username_email'));
+            $kunciIdentitas = mb_strtolower(trim((string) $identitas));
+            if ($kunciIdentitas !== '') {
+                $limits[] = Limit::perMinute(5)->by('login-identitas:' . $kunciIdentitas);
+            }
+
+            return $limits;
+        });
+
         // Event listeners are auto-discovered by Laravel from the app/Listeners directory.
     }
 }

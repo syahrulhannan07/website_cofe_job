@@ -2,8 +2,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import cameraIcon from '../../../aset/profil/Camera.png';
 import placeholderImg from '../../../aset/profil/placeholder_profil.jpg';
 import layananProfil from '../../../layanan/layananProfil';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const KartuFotoProfil = () => {
+    const interaksi = useInteraksi();
     const fileInputRef = useRef(null);
     const [preview, setPreview] = useState(placeholderImg);
     const [lastValidPreview, setLastValidPreview] = useState(placeholderImg);
@@ -37,14 +39,14 @@ const KartuFotoProfil = () => {
         if (file) {
             // Validasi client-side sederhana
             if (file.size > 2 * 1024 * 1024) {
-                alert("Ukuran file terlalu besar! Maksimal 2MB.");
+                interaksi.galat("Ukuran file terlalu besar! Maksimal 2MB.");
                 setPreview(lastValidPreview);
                 return;
             }
 
             const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg'];
             if (!allowedTypes.includes(file.type)) {
-                alert("Format file tidak didukung! Gunakan JPG atau PNG.");
+                interaksi.galat("Format file tidak didukung! Gunakan JPG atau PNG.");
                 setPreview(lastValidPreview);
                 return;
             }
@@ -69,13 +71,13 @@ const KartuFotoProfil = () => {
                         : `/storage/${respons.data.foto_profil}`;
                     setPreview(newUrl);
                     setLastValidPreview(newUrl);
-                    alert("Foto profil berhasil diperbarui!");
+                    interaksi.sukses("Foto profil berhasil diperbarui!");
                 }
             } catch (error) {
                 console.error("Gagal mengunggah foto profil:", error);
                 // Kembalikan ke foto sebelumnya jika gagal
                 setPreview(lastValidPreview);
-                alert("Gagal mengunggah foto profil ke server. Pastikan koneksi stabil.");
+                interaksi.galat("Gagal mengunggah foto profil ke server. Pastikan koneksi stabil.");
             } finally {
                 setLoading(false);
                 // Reset input agar bisa pilih file yang sama jika gagal

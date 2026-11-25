@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import JobCard from '../../lowongan/komponen/JobCard';
+import { KeadaanKosong } from '../../../komponen/umum/StatusTampilan';
 
 const BagianLowonganTerbaru = ({ data = [], sedangMemuat = false }) => {
     const navigate = useNavigate();
@@ -102,6 +103,15 @@ const BagianLowonganTerbaru = ({ data = [], sedangMemuat = false }) => {
                                             style={{ width: `calc(${100 / itemPerSlide}% - ${(24 * (itemPerSlide - 1)) / itemPerSlide}px)`, height: '300px' }}
                                         />
                                     ))
+                                ) : lowonganTerbaru.length === 0 ? (
+                                    <div className="w-full" style={{ width: `calc(${100 / itemPerSlide}% - ${(24 * (itemPerSlide - 1)) / itemPerSlide}px)` }}>
+                                        <KeadaanKosong
+                                            judul="Belum ada lowongan terbaru"
+                                            pesan="Saat ini belum ada lowongan yang dipublikasikan. Coba lihat semua lowongan yang tersedia."
+                                            teksAksi="Lihat Semua Lowongan"
+                                            padaAksi={() => navigate('/lowongan')}
+                                        />
+                                    </div>
                                 ) : (
                                     lowonganTerbaru.map((lowongan) => (
                                         <div 

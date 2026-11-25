@@ -1,48 +1,61 @@
-import React, { useState, useEffect } from 'react'; // [UPDATE LOGIC]
+import React, { useState, useEffect, useCallback } from 'react'; // [UPDATE LOGIC]
+import { useNavigate } from 'react-router-dom';
 import PenyaringStatus from './komponen/PenyaringStatus';
 import GarisWaktuStatus from './komponen/GarisWaktuStatus';
 import api from '../../layanan/api'; // [UPDATE LOGIC]
+import { useInteraksi } from '../../komponen/umum/PenyediaInteraksi';
+import { useNotifikasiRealtime } from '../../hooks/useNotifikasiRealtime';
+import { KeadaanGalat, KeadaanKosong } from '../../komponen/umum/StatusTampilan';
 
 const StatusLamaran = () => {
+    const navigate = useNavigate();
     const [statusAktif, setStatusAktif] = useState('Semua');
     const [kataKunci, setKataKunci] = useState('');
     // [UPDATE LOGIC]
     const [dataLamaran, setDataLamaran] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const interaksi = useInteraksi();
 
     // [UPDATE LOGIC]
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                setLoading(true);
-                setError(null);
-                const response = await api.get('/pelamar/lamaran');
-                if (response.data && response.data.status === 'success') {
-                    const rawData = response.data.data || [];
-                    const mappedData = rawData.map(item => ({
-                        id: item.id_lamaran,
-                        posisi: item.posisi || 'Posisi Tidak Diketahui',
-                        nama_perusahaan: item.nama_kafe || 'Kafe Tidak Diketahui',
-                        logo_perusahaan: item.logo_kafe,
-                        tanggal_lamar: item.dibuat_pada 
-                            ? new Date(item.dibuat_pada).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-                            : 'Tanggal tidak tersedia',
-                        status: item.status || 'Diproses'
-                    }));
-                    setDataLamaran(mappedData);
-                } else {
-                    setError('Gagal memuat data lamaran.');
-                }
-            } catch (err) {
-                console.error(err);
-                setError('Terjadi kesalahan saat memuat data lamaran.');
-            } finally {
-                setLoading(false);
+    const ambilData = useCallback(async () => {
+        try {
+            setError(null);
+            const response = await api.get('/pelamar/lamaran');
+            if (response.data && response.data.status === 'success') {
+                const rawData = response.data.data || [];
+                const mappedData = rawData.map(item => ({
+                    id: item.id_lamaran,
+                    posisi: item.posisi || 'Posisi Tidak Diketahui',
+                    nama_perusahaan: item.nama_kafe || 'Kafe Tidak Diketahui',
+                    logo_perusahaan: item.logo_kafe,
+                    tanggal_lamar: item.dibuat_pada
+                        ? new Date(item.dibuat_pada).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+                        : 'Tanggal tidak tersedia',
+                    status: item.status || 'Diproses'
+                }));
+                setDataLamaran(mappedData);
+            } else {
+                setError('Gagal memuat data lamaran.');
             }
-        };
-        fetchData();
+        } catch (err) {
+            console.error(err);
+            setError('Terjadi kesalahan saat memuat data lamaran.');
+        } finally {
+            setLoading(false);
+        }
     }, []);
+
+    useEffect(() => {
+        ambilData();
+    }, [ambilData]);
+
+    const tanganiNotifikasi = useCallback((notifikasi) => {
+        ambilData();
+        interaksi.info(notifikasi?.judul || 'Ada pembaruan status lamaran Anda.');
+    }, [ambilData, interaksi]);
+
+    useNotifikasiRealtime(tanganiNotifikasi);
 
     // Fungsi pemfilteran data secara real-time
     const dataTerpilih = dataLamaran.filter(item => {
@@ -74,9 +87,16 @@ const StatusLamaran = () => {
                             Sedang memuat riwayat lamaran...
                         </div>
                     ) : error ? (
-                        <div className="flex justify-center items-center py-20 text-[#4B2E2B]/60 font-medium font-poppins text-lg italic">
-                            {error}
-                        </div>
+                        <KeadaanGalat pesan={error} padaCobaLagi={ambilData} />
+                    ) : dataTerpilih.length === 0 ? (
+                        <KeadaanKosong
+                            judul={dataLamaran.length === 0 ? 'Belum ada lamaran' : 'Tidak ada hasil'}
+                            pesan={dataLamaran.length === 0
+                                ? 'Jelajahi lowongan yang tersedia dan kirim lamaran pertama Anda.'
+                                : 'Coba ubah kata kunci atau filter status untuk melihat lamaran lain.'}
+                            teksAksi={dataLamaran.length === 0 ? 'Cari Lowongan' : undefined}
+                            padaAksi={dataLamaran.length === 0 ? () => navigate('/lowongan') : undefined}
+                        />
                     ) : (
                         <GarisWaktuStatus lamaran={dataTerpilih} />
                     )}

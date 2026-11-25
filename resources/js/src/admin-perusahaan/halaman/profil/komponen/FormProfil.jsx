@@ -2,11 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../../../layanan/api';
 import { parseLocationCoordinates } from '../../../../layanan/lokasiIndramayu';
+import { useInteraksi } from '../../../../komponen/umum/PenyediaInteraksi';
 
 // Aset SVG
 import pencilSquareSvg from '../../../aset/profil-perusahaan/PencilSquare.svg';
 
 const FormProfil = ({ variants, data, onUpdate }) => {
+    const interaksi = useInteraksi();
     // State untuk kontrol mode edit
     const [isEditing, setIsEditing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -96,13 +98,13 @@ const FormProfil = ({ variants, data, onUpdate }) => {
         if (file) {
             // [UPDATE LOGIC]
             if (file.size > 10 * 1024 * 1024) {
-                alert("Gagal mengunggah: Ukuran dokumen terlalu besar");
+                interaksi.galat("Gagal mengunggah: Ukuran dokumen terlalu besar");
                 return;
             }
             const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
             const fileExtension = file.name.split('.').pop().toLowerCase();
             if (!allowedExtensions.includes(fileExtension)) {
-                alert("Format file dokumen tidak valid");
+                interaksi.galat("Format file dokumen tidak valid");
                 return;
             }
             setNibFile(file);
@@ -112,7 +114,7 @@ const FormProfil = ({ variants, data, onUpdate }) => {
 
     const handleSave = async () => {
         if (parseLocationCoordinates(formData.alamat_perusahaan).isCoordinate) {
-            alert('Alamat harus berupa nama jalan/desa dan alamat lengkap, bukan koordinat. Gunakan Edit Lokasi untuk menentukan pin peta.');
+            interaksi.galat('Alamat harus berupa nama jalan/desa dan alamat lengkap, bukan koordinat. Gunakan Edit Lokasi untuk menentukan pin peta.');
             return;
         }
         try {
@@ -140,13 +142,13 @@ const FormProfil = ({ variants, data, onUpdate }) => {
 
             if (response.data.status === 'success') {
                 // [UPDATE LOGIC]
-                alert("Profil Perusahaan Berhasil Diperbarui");
+                interaksi.sukses("Profil Perusahaan Berhasil Diperbarui");
                 setIsEditing(false);
                 onUpdate();
             }
         } catch (error) {
             console.error('Gagal memperbarui profil:', error);
-            alert(error.response?.data?.message || 'Gagal memperbarui profil');
+            interaksi.galat(error.response?.data?.message || 'Gagal memperbarui profil');
         } finally {
             setIsSaving(false);
         }

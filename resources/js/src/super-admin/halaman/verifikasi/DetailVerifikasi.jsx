@@ -2,10 +2,12 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../../layanan/api';
 import MapLokasi from '../../../komponen/umum/MapLokasi';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const DetailVerifikasi = () => {
     const { id } = useParams();
     const navigate = useNavigate();
+    const interaksi = useInteraksi();
     const [data, setData] = useState(null);
     const [screening, setScreening] = useState(null);
     const [sedangMemuat, setSedangMemuat] = useState(true);
@@ -204,21 +206,27 @@ const DetailVerifikasi = () => {
             window.URL.revokeObjectURL(url);
         } catch (err) {
             console.error('Gagal mengunduh dokumen:', err);
-            alert('Gagal mengunduh dokumen. Silakan coba lagi.');
+            interaksi.galat('Gagal mengunduh dokumen. Silakan coba lagi.');
         } finally {
             setDokumenMemuat(false);
         }
     };
 
     const tanganiSetujui = async () => {
-        if (!confirm('Yakin ingin menyetujui verifikasi perusahaan ini?')) return;
+        const setuju = await interaksi.konfirmasi({
+            judul: 'Setujui verifikasi',
+            pesan: 'Yakin ingin menyetujui verifikasi perusahaan ini?',
+            teksSetuju: 'Ya, setujui',
+        });
+        if (!setuju) return;
         setSedangProsesKeputusan(true);
         try {
             await api.put(`/superadmin/${id}/setujui`);
+            interaksi.sukses('Verifikasi perusahaan disetujui.');
             window.location.reload();
         } catch (err) {
             console.error('Gagal menyetujui:', err);
-            alert('Gagal menyetujui verifikasi. Silakan coba lagi.');
+            interaksi.galat('Gagal menyetujui verifikasi. Silakan coba lagi.');
         } finally {
             setSedangProsesKeputusan(false);
         }
@@ -226,17 +234,23 @@ const DetailVerifikasi = () => {
 
     const tanganiTolak = async () => {
         if (!catatanKeputusan || catatanKeputusan.trim().length < 5) {
-            alert('Alasan penolakan minimal 5 karakter.');
+            interaksi.galat('Alasan penolakan minimal 5 karakter.');
             return;
         }
-        if (!confirm('Yakin ingin menolak verifikasi perusahaan ini?')) return;
+        const setuju = await interaksi.konfirmasi({
+            judul: 'Tolak verifikasi',
+            pesan: 'Yakin ingin menolak verifikasi perusahaan ini?',
+            teksSetuju: 'Ya, tolak',
+        });
+        if (!setuju) return;
         setSedangProsesKeputusan(true);
         try {
             await api.post(`/superadmin/${id}/tolak`, { alasan: catatanKeputusan });
+            interaksi.sukses('Verifikasi perusahaan ditolak.');
             window.location.reload();
         } catch (err) {
             console.error('Gagal menolak:', err);
-            alert('Gagal menolak verifikasi. Silakan coba lagi.');
+            interaksi.galat('Gagal menolak verifikasi. Silakan coba lagi.');
         } finally {
             setSedangProsesKeputusan(false);
         }

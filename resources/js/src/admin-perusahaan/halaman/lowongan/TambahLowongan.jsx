@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../../../layanan/api';
 import LoadingKopi from '../../../komponen/umum/LoadingKopi';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 // Icons
 import PeringatanIcon from '../../aset/lowongan/peringantan.svg';
@@ -16,6 +17,7 @@ import PlusIcon from '../../aset/lowongan/Plus.svg';
 
 const TambahLowongan = () => {
     const navigate = useNavigate();
+    const interaksi = useInteraksi();
     const [loading, setLoading] = useState(false);
     const [profileIncomplete, setProfileIncomplete] = useState(false);
     // [UPDATE LOGIC]
@@ -97,7 +99,7 @@ const TambahLowongan = () => {
             });
         } catch (error) {
             console.error("Gagal mengambil data lowongan:", error);
-            alert("Gagal mengambil data lowongan.");
+            interaksi.galat("Gagal mengambil data lowongan.");
         } finally {
             setLoading(false);
         }
@@ -169,14 +171,14 @@ const TambahLowongan = () => {
             setShowCustomDocInput(false);
         } catch (error) {
             console.error("Gagal membuat dokumen custom:", error);
-            alert(error.response?.data?.message || "Gagal membuat dokumen");
+            interaksi.galat(error.response?.data?.message || "Gagal membuat dokumen");
         }
     };
 
     const handleSubmit = async (statusIntent) => {
         // [UPDATE LOGIC]
         if (statusIntent === 'Active' && statusVerifikasi !== 'Diterima') {
-            alert("Akun Anda sedang dalam proses verifikasi oleh Super Admin. Harap tunggu persetujuan.");
+            interaksi.galat("Akun Anda sedang dalam proses verifikasi oleh Super Admin. Harap tunggu persetujuan.");
             return;
         }
 
@@ -188,7 +190,7 @@ const TambahLowongan = () => {
         // Validasi Khusus Simpan Draft (Harus tanggal mendatang)
         if (statusIntent === 'Draft' && start) {
             if (start <= today) {
-                alert("Untuk menyimpan sebagai Draft, Tanggal Buka harus lebih besar dari hari ini.");
+                interaksi.galat("Untuk menyimpan sebagai Draft, Tanggal Buka harus lebih besar dari hari ini.");
                 return;
             }
         }
@@ -196,7 +198,7 @@ const TambahLowongan = () => {
         // Validasi Umum Rentang Tanggal
         if (start && end) {
             if (end < start) {
-                alert("Tanggal Tutup tidak boleh lebih kecil dari Tanggal Buka.");
+                interaksi.galat("Tanggal Tutup tidak boleh lebih kecil dari Tanggal Buka.");
                 return;
             }
         }
@@ -229,7 +231,7 @@ const TambahLowongan = () => {
             navigate('/admin/lowongan');
         } catch (error) {
             console.error("Gagal menyimpan lowongan:", error);
-            alert(error.response?.data?.message || "Terjadi kesalahan");
+            interaksi.galat(error.response?.data?.message || "Terjadi kesalahan");
         } finally {
             setLoading(false);
         }

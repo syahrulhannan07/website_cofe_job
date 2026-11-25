@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../../layanan/api';
 import LoadingKopi from '../../../komponen/umum/LoadingKopi';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 // [UPDATE LOGIC]
 import { useAdmin } from '../../konteks/AdminContext';
 
@@ -13,6 +14,7 @@ import SearchIcon from '../../aset/pelamar/Search.svg'; // Reusing search icon f
 
 const HalamanLowongan = () => {
     const navigate = useNavigate();
+    const interaksi = useInteraksi();
     // [UPDATE LOGIC]
     const { identitas } = useAdmin();
     const [vacancies, setVacancies] = useState([]);
@@ -71,25 +73,31 @@ const HalamanLowongan = () => {
     };
 
     const handleDelete = async (id) => {
-        if (window.confirm("Apakah Anda yakin ingin menghapus lowongan ini? Pekerjaan yang sudah dihapus tidak dapat dikembalikan.")) {
-            try {
-                await api.delete(`/admin/lowongan/${id}`);
-                fetchData();
-            } catch (error) {
-                console.error("Gagal menghapus lowongan:", error);
-                alert("Gagal menghapus lowongan. Silakan coba lagi.");
-            }
+        const setuju = await interaksi.konfirmasi({
+            judul: 'Hapus lowongan',
+            pesan: 'Apakah Anda yakin ingin menghapus lowongan ini? Pekerjaan yang sudah dihapus tidak dapat dikembalikan.',
+            teksSetuju: 'Ya, hapus',
+        });
+        if (!setuju) return;
+        try {
+            await api.delete(`/admin/lowongan/${id}`);
+            interaksi.sukses('Lowongan berhasil dihapus.');
+            fetchData();
+        } catch (error) {
+            console.error("Gagal menghapus lowongan:", error);
+            interaksi.galat("Gagal menghapus lowongan. Silakan coba lagi.");
         }
     };
 
     const handleStatusChange = async (id, newStatus) => {
         try {
             await api.put(`/admin/lowongan/${id}`, { status: newStatus });
+            interaksi.sukses('Status lowongan diperbarui.');
             fetchData(); // Refresh list and stats
         } catch (error) {
             console.error("Gagal mengubah status:", error);
             // [UPDATE LOGIC]
-            alert(error.response?.data?.message || "Gagal mengubah status.");
+            interaksi.galat(error.response?.data?.message || "Gagal mengubah status.");
         }
     };
 

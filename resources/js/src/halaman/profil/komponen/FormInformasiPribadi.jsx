@@ -2,9 +2,13 @@ import React, { useState, useEffect } from 'react';
 import backgroundVector from '../../../aset/profil/Vector.png';
 import pencilSquareIcon from '../../../aset/profil/PencilSquare.svg';
 import layananProfil from '../../../layanan/layananProfil';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const FormInformasiPribadi = ({ initialData, onRefresh }) => {
+    const interaksi = useInteraksi();
     const [isEditing, setIsEditing] = useState(false);
+    const [sedangMenyimpan, setSedangMenyimpan] = useState(false);
+    const [pesanGalat, setPesanGalat] = useState('');
     const [profil, setProfil] = useState({
         nama_lengkap: '', tentang_saya: '', alamat: '', email: '',
         nomor_telepon: '', jenis_kelamin: '', tanggal_lahir: ''
@@ -30,21 +34,28 @@ const FormInformasiPribadi = ({ initialData, onRefresh }) => {
     };
 
     const handleSimpan = async () => {
+        setPesanGalat('');
+        setSedangMenyimpan(true);
         try {
             const respons = await layananProfil.updateProfil(profil);
             if (respons.status === 'success') {
                 setIsEditing(false);
-                alert("Profil dan Email berhasil diperbarui!");
+                interaksi.sukses('Profil dan email berhasil diperbarui.');
                 if (onRefresh) onRefresh();
+            } else {
+                const pesan = respons.message || 'Gagal menyimpan perubahan profil.';
+                setPesanGalat(pesan);
+                interaksi.galat(pesan);
             }
         } catch (error) {
             console.error("Gagal memperbarui profil:", error);
-            if (error.response?.data?.errors) {
-                const pesanError = Object.values(error.response.data.errors).flat().join("\n");
-                alert("Kesalahan Validasi:\n" + pesanError);
-            } else {
-                alert("Terjadi kesalahan saat menyimpan perubahan.");
-            }
+            const pesan = error.response?.data?.errors
+                ? Object.values(error.response.data.errors).flat().join(', ')
+                : 'Terjadi kesalahan saat menyimpan perubahan.';
+            setPesanGalat(pesan);
+            interaksi.galat(pesan);
+        } finally {
+            setSedangMenyimpan(false);
         }
     };
 
@@ -59,10 +70,10 @@ const FormInformasiPribadi = ({ initialData, onRefresh }) => {
                 </h2>
                 <div className="grup-aksi flex items-center gap-4">
                     {isEditing && (
-                        <button onClick={handleSimpan}
-                            className="tombol-simpan bg-[#4B2E2B] text-[#F3EDE6] font-poppins font-semibold text-sm px-6 py-2 rounded-full hover:bg-[#3d2523] transition-all shadow-md active:scale-95"
+                        <button onClick={handleSimpan} disabled={sedangMenyimpan}
+                            className="tombol-simpan bg-[#4B2E2B] text-[#F3EDE6] font-poppins font-semibold text-sm px-6 py-2 rounded-full hover:bg-[#3d2523] transition-all shadow-md active:scale-95 disabled:opacity-60 disabled:cursor-wait"
                         >
-                            Simpan Perubahan
+                            {sedangMenyimpan ? 'Menyimpan...' : 'Simpan Perubahan'}
                         </button>
                     )}
                     <button onClick={() => setIsEditing(!isEditing)}
@@ -73,6 +84,12 @@ const FormInformasiPribadi = ({ initialData, onRefresh }) => {
                     </button>
                 </div>
             </div>
+
+            {pesanGalat && (
+                <p role="alert" className="relative z-10 mb-3 rounded-lg bg-red-50 px-3 py-2 font-poppins text-sm font-medium text-red-700">
+                    {pesanGalat}
+                </p>
+            )}
 
             <form className="area-form relative z-10 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 flex-1" onSubmit={(e) => e.preventDefault()}>
                 <div className="flex flex-col gap-4">

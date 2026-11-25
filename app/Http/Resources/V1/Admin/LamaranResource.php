@@ -4,6 +4,7 @@ namespace App\Http\Resources\V1\Admin;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\URL;
 
 class LamaranResource extends JsonResource
 {
@@ -56,7 +57,22 @@ class LamaranResource extends JsonResource
             'skill'            => $hasSnapshot 
                 ? ($this->snapshot_profil['skills'] ?? []) 
                 : $this->whenLoaded('profil', fn() => $this->profil->skills),
-            'dokumen'          => $this->whenLoaded('lamaranDokumen'),
+            'dokumen'          => $this->whenLoaded('lamaranDokumen', function () {
+                return $this->lamaranDokumen->map(function ($dokumen) {
+                    $data = $dokumen->toArray();
+                    $data['url'] = !empty($dokumen->lokasi_file)
+                        ? URL::temporarySignedRoute(
+                            'lamaran.dokumen',
+                            now()->addMinutes(30),
+                            [
+                                'id_lamaran' => $dokumen->id_lamaran,
+                                'filename' => basename($dokumen->lokasi_file),
+                            ]
+                        )
+                        : null;
+                    return $data;
+                })->values();
+            }),
             'dokumen_lowongan' => $this->whenLoaded('lowongan', fn() => $this->lowongan->dokumenDibutuhkan),
             'jawaban_seleksi'  => $this->whenLoaded('jawabanPertanyaan'),
         ];

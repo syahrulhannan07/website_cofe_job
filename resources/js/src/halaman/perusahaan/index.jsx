@@ -60,10 +60,8 @@ const Perusahaan = () => {
                 <LoadingKopi pesan="Menyiapkan Daftar Kafe..." />
             ) : (
                 <>
-                    <div className="container mx-auto px-4 md:px-8 mb-8">
-                        {/* Hero Section */}
-                        <Hero pencarian={pencarian} setPencarian={setPencarian} />
-                    </div>
+                    {/* Hero Section */}
+                    <Hero pencarian={pencarian} setPencarian={setPencarian} />
 
                     {/* Carousel Daftar Perusahaan */}
                     <CarouselPerusahaan 

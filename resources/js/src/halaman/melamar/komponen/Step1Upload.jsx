@@ -6,6 +6,7 @@ import iconDocOther from '../../../aset/melamar/icondokumenlain.svg';
 import iconUpload from '../../../aset/melamar/Vector.svg';
 import iconCeklis from '../../../aset/melamar/cirkelcek.svg';
 import layananLamaran from '../../../layanan/layananLamaran';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const getIconForDoc = (nama_dokumen) => {
     const name = (nama_dokumen || '').toLowerCase();
@@ -34,7 +35,17 @@ const AreaUpload = ({ config, file, onChange, statusUpload, pesanGalat, isWide =
 
             {/* Dashed Upload Area */}
             <div
+                role="button"
+                tabIndex={statusUpload === 'uploading' ? -1 : 0}
+                aria-label={`Pilih berkas ${config.nama_dokumen}`}
                 onClick={() => { if (statusUpload !== 'uploading') inputRef.current.click() }}
+                onKeyDown={(event) => {
+                    if (statusUpload === 'uploading') return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        inputRef.current.click();
+                    }
+                }}
                 className={`relative flex flex-col items-center justify-center rounded-lg border-2 border-dashed cursor-pointer transition-all duration-300 py-5 px-4 flex-1
                     ${sudahUpload ? 'border-[#6B8E23] bg-[#6B8E23]/5' : 'border-[#4B2E2B] border-opacity-30 bg-[#F8E8D5] bg-opacity-50 hover:bg-opacity-80'}
                     ${statusUpload === 'uploading' ? 'border-[#F7B750] bg-[#F7B750]/5 cursor-wait' : ''}`}
@@ -74,8 +85,18 @@ const BoxPendukung = ({ config, file, onChange, statusUpload }) => {
     const sudahUpload = !!file && statusUpload !== 'uploading';
 
     return (
-        <div 
+        <div
+            role="button"
+            tabIndex={statusUpload === 'uploading' ? -1 : 0}
+            aria-label={`Pilih berkas ${config.nama_dokumen}`}
             onClick={() => { if (statusUpload !== 'uploading') inputRef.current.click() }}
+            onKeyDown={(event) => {
+                if (statusUpload === 'uploading') return;
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    inputRef.current.click();
+                }
+            }}
             className={`pembungkus-box-pendukung flex items-center gap-2 p-3 bg-[#F8E8D5] bg-opacity-50 rounded-lg border-2 border-dashed border-[#4B2E2B] border-opacity-30 cursor-pointer hover:bg-opacity-80 transition-all
                 ${sudahUpload ? 'border-[#6B8E23] bg-[#6B8E23]/5' : ''}
                 ${statusUpload === 'uploading' ? 'border-[#F7B750] bg-[#F7B750]/5 cursor-wait' : ''}`}
@@ -103,6 +124,7 @@ const BoxPendukung = ({ config, file, onChange, statusUpload }) => {
 };
 
 const Step1Upload = ({ data, onChange, dokumenWajib = [], idLamaran }) => {
+    const interaksi = useInteraksi();
     const [statusUpload, setStatusUpload] = useState({});
     const [pesanGalat, setPesanGalat] = useState({});
 
@@ -114,7 +136,7 @@ const Step1Upload = ({ data, onChange, dokumenWajib = [], idLamaran }) => {
         }
 
         if (file.size > 10 * 1024 * 1024) {
-            alert('dokumen melebihi ukuran maksimal');
+            interaksi.galat('Dokumen melebihi ukuran maksimal 10MB.');
             if (target) target.value = '';
             return;
         }
@@ -139,7 +161,7 @@ const Step1Upload = ({ data, onChange, dokumenWajib = [], idLamaran }) => {
             const msg = error.response?.data?.message || 'Gagal mengunggah file. Silakan periksa ukuran file (maksimal 10MB) atau format PDF.';
             setPesanGalat(prev => ({ ...prev, [id_jenis_dokumen]: msg }));
             setStatusUpload(prev => ({ ...prev, [id_jenis_dokumen]: 'error' }));
-            alert(msg);
+            interaksi.galat(msg);
         }
     };
 

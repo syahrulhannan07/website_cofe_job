@@ -4,6 +4,8 @@ import coffeeBeansIcon from '../../aset/status_lamaran/Coffee Beans.png';
 import placeholderProfile from '../../aset/profil/placeholder_profil.jpg';
 import api from '../../layanan/api';
 import Step5FaceVerification from '../melamar/komponen/Step5FaceVerification';
+import { useInteraksi } from '../../komponen/umum/PenyediaInteraksi';
+import { useNotifikasiRealtime } from '../../hooks/useNotifikasiRealtime';
 
 const DetailStatusLamaran = () => {
     const { id } = useParams();
@@ -20,9 +22,9 @@ const DetailStatusLamaran = () => {
         const [profilePhoto, setProfilePhoto] = useState(null);
         const [presensiError, setPresensiError] = useState('');
     const timelineRef = useRef(null);
+    const interaksi = useInteraksi();
 
-    useEffect(() => {
-        const fetchDetail = async () => {
+    const ambilDetail = useCallback(async () => {
             try {
                 const response = await api.get(`/pelamar/lamaran/${id}`);
                 if (response.data.status === 'success') {
@@ -88,10 +90,18 @@ const DetailStatusLamaran = () => {
             } finally {
                 setLoading(false);
             }
-        };
-
-        fetchDetail();
     }, [id]);
+
+    useEffect(() => {
+        ambilDetail();
+    }, [ambilDetail]);
+
+    const tanganiNotifikasi = useCallback((notifikasi) => {
+        ambilDetail();
+        interaksi.info(notifikasi?.judul || 'Ada pembaruan pada lamaran Anda.');
+    }, [ambilDetail, interaksi]);
+
+    useNotifikasiRealtime(tanganiNotifikasi);
 
     // ─── Deep-Link Handler ───────────────────────────────────────────────────
     // Jika URL mengandung ?action=open_modal_wawancara (dikirim dari notifikasi

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import placeholderProfile from '../../../admin-perusahaan/aset/profil-perusahaan/placeholder_profile.png';
 import LoadingKopi from '../../../komponen/umum/LoadingKopi';
+import { KeadaanKosong } from '../../../komponen/umum/StatusTampilan';
 
 import Paginasi from '../../../halaman/perusahaan/komponen/Paginasi';
 
@@ -13,7 +14,7 @@ const BagianCariCafe = ({ data = [], sedangMemuat = false, tampilkanPaginasi = f
         className="wadah-cari-cafe flex w-full relative justify-center bg-[#F3EDE6] pt-8 pb-12"
     >
         <section 
-            className="konten-utama flex flex-col w-full max-w-6xl px-4"
+            className="konten-utama flex flex-col w-full max-w-6xl mx-auto px-4 md:px-8"
         >
             {/* Kontainer Header */}
             <div className="area-header flex flex-col items-start text-left relative w-full gap-4 mb-8">
@@ -36,18 +37,27 @@ const BagianCariCafe = ({ data = [], sedangMemuat = false, tampilkanPaginasi = f
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.1 }}
                 transition={{ duration: 0.8, ease: "easeOut" }}
-                className="daftar-kartu grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 w-full gap-6 lg:gap-[10px]"
+                className="daftar-kartu grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 w-full gap-4"
             >
                 {sedangMemuat ? (
                     <div className="col-span-full w-full">
                         <LoadingKopi fullScreen={false} pesan="Menyeduh daftar cafe..." />
+                    </div>
+                ) : data.length === 0 ? (
+                    <div className="col-span-full w-full">
+                        <KeadaanKosong
+                            judul="Belum ada kafe untuk ditampilkan"
+                            pesan="Daftar kafe terverifikasi belum tersedia. Coba muat ulang halaman atau jelajahi semua kafe."
+                            teksAksi="Lihat Semua Kafe"
+                            padaAksi={() => navigate('/perusahaan')}
+                        />
                     </div>
                 ) : (
                     data.map((kafe) => (
                         <motion.div 
                             key={kafe.id_perusahaan} 
                             whileHover={{ y: -5, boxShadow: "0px 8px 20px rgba(75, 46, 43, 0.15)" }}
-                            className="kartu-kafe-populer flex flex-col items-center relative bg-[#C69C6D] rounded-2xl border-[1px] border-[#4B2E2B] w-full max-w-[280px] h-[280px] mx-auto cursor-pointer group"
+                            className="kartu-kafe-populer flex flex-col items-center relative bg-[#C69C6D] rounded-2xl border border-[#4B2E2B] w-full h-[260px] p-4 cursor-pointer group shadow-sm hover:shadow-xl transition-all duration-300"
                             onClick={() => navigate(`/perusahaan/${kafe.id_perusahaan}`)}
                         >
                             {/* Logo */}

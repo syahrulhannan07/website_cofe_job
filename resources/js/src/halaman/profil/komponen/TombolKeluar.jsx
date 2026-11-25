@@ -2,12 +2,19 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import logoutIcon from '../../../aset/profil/logout.svg';
 import layananAutentikasi from '../../../layanan/layananAutentikasi';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const TombolKeluar = () => {
     const navigate = useNavigate();
+    const interaksi = useInteraksi();
 
     const handleLogout = async () => {
-        if (window.confirm("Apakah Anda yakin ingin keluar?")) {
+        const setuju = await interaksi.konfirmasi({
+            judul: 'Keluar dari akun',
+            pesan: 'Apakah Anda yakin ingin keluar?',
+            teksSetuju: 'Ya, keluar',
+        });
+        if (setuju) {
             try {
                 // Panggil endpoint logout di Laravel
                 await layananAutentikasi.logout();

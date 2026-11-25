@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import plusIcon from '../../../aset/profil/Plus Math.png';
 import backgroundVector from '../../../aset/profil/Vector.png';
 import layananProfil from '../../../layanan/layananProfil';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
 
 const BagianKeahlian = ({ initialData, onRefresh }) => {
+    const interaksi = useInteraksi();
     const [listSkill, setListSkill] = useState([]);
     const [isAdding, setIsAdding] = useState(false);
     const [newSkill, setNewSkill] = useState('');
@@ -28,7 +30,7 @@ const BagianKeahlian = ({ initialData, onRefresh }) => {
         } catch (error) {
             console.error("Gagal menambah skill:", error);
             if (error.response?.data?.errors) {
-                alert("Gagal menambah skill: " + Object.values(error.response.data.errors).flat().join(", "));
+                interaksi.galat("Gagal menambah skill: " + Object.values(error.response.data.errors).flat().join(", "));
             }
         }
     };

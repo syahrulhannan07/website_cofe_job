@@ -1,8 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ikonNotifikasi from '../aset/sidebar/Notification.png';
 import api from '../../layanan/api';
+import { useNotifikasiRealtime } from '../../hooks/useNotifikasiRealtime';
+import { useInteraksi } from '../../komponen/umum/PenyediaInteraksi';
 
 const TopbarPusat = ({ setSidebarTerbuka }) => {
+    const interaksi = useInteraksi();
     const [namaPengguna, setNamaPengguna] = useState("Super Admin");
     const peranSuperAdmin = "Super Admin";
 
@@ -87,10 +90,15 @@ const TopbarPusat = ({ setSidebarTerbuka }) => {
         }
     };
 
+    const tanganiNotifikasi = useCallback((notifikasi) => {
+        fetchNotifications();
+        interaksi.info(notifikasi?.judul || 'Ada notifikasi baru.');
+    }, [interaksi]);
+
+    useNotifikasiRealtime(tanganiNotifikasi);
+
     useEffect(() => {
         fetchNotifications();
-        const intervalId = setInterval(fetchNotifications, 10000);
-        return () => clearInterval(intervalId);
     }, []);
 
     useEffect(() => {

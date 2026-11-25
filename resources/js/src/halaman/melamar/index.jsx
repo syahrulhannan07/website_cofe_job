@@ -12,6 +12,7 @@ import iconLanjut from '../../aset/melamar/iconlanjut.svg';
 import iconSent from '../../aset/melamar/Sent.png';
 import layananLamaran from '../../layanan/layananLamaran';
 import layananProfil from '../../layanan/layananProfil';
+import { useInteraksi } from '../../komponen/umum/PenyediaInteraksi';
 
 /**
  * SIPEKA — Sistem Pelamaran Kerja
@@ -37,6 +38,7 @@ const varianAnimasi = {
 const Melamar = () => {
     const navigate = useNavigate();
     const location = useLocation();
+    const interaksi = useInteraksi();
 
     // Ambil info lowongan dari state navigasi
     const infoLowongan = location.state?.lowongan || null;
@@ -58,7 +60,7 @@ const Melamar = () => {
 
     useEffect(() => {
         if (!infoLowongan?.id) {
-            alert('Akses tidak valid. Tidak ada data lowongan.');
+            interaksi.galat('Akses tidak valid. Tidak ada data lowongan.');
             navigate('/');
             return;
         }
@@ -99,7 +101,7 @@ const Melamar = () => {
             } catch (err) {
                 console.error('Gagal inisialisasi lamaran:', err);
                 const pesan = err.response?.data?.message || 'Gagal memulai lamaran. Pastikan profil Anda lengkap.';
-                alert(pesan);
+                interaksi.galat(pesan);
                 navigate('/profil'); // Redirect ke profil jika profil belum lengkap
             } finally {
                 setIsLoadingInit(false);
@@ -107,7 +109,7 @@ const Melamar = () => {
         };
 
         inisialisasiLamaran();
-    }, [infoLowongan, navigate]);
+    }, [infoLowongan, navigate, interaksi]);
 
     // ─── Handlers State Per Seksi ────────────────────────────────────────────
     const updateUpload = (data) => setFormData((prev) => ({ ...prev, upload: data }));
@@ -195,6 +197,7 @@ const Melamar = () => {
 
             // 3. Tampilkan Halaman Sukses
             setLamaranTerkirim(true);
+            interaksi.sukses('Lamaran berhasil dikirim. Status dapat dipantau di menu Status Lamaran.');
             window.scrollTo({ top: 0, behavior: 'smooth' });
         } catch (err) {
             console.error('Gagal mengirim lamaran setelah verifikasi:', err);

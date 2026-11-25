@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\Admin\LamaranResource;
 use App\Repositories\V1\Admin\LamaranRepository;
+use App\Repositories\V1\Admin\LowonganRepository;
 use App\Services\V1\Admin\LamaranService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
@@ -16,11 +17,16 @@ class SeleksiLamaranController extends Controller
 
     protected $service;
     protected $repository;
+    protected $lowonganRepository;
 
-    public function __construct(LamaranService $service, LamaranRepository $repository)
-    {
+    public function __construct(
+        LamaranService $service,
+        LamaranRepository $repository,
+        LowonganRepository $lowonganRepository
+    ) {
         $this->service = $service;
         $this->repository = $repository;
+        $this->lowonganRepository = $lowonganRepository;
     }
 
     /**
@@ -31,10 +37,13 @@ class SeleksiLamaranController extends Controller
         $profil = auth('api')->user()->profilPerusahaan;
         if (!$profil) return $this->errorResponse('Profil perusahaan tidak ditemukan', 404);
 
-        $lamaran = $this->repository->getByLowongan($id_lowongan, $request->all());
+        $lowongan = $this->lowonganRepository->findByIdAndPerusahaan((int) $id_lowongan, $profil->id_perusahaan);
+        if (!$lowongan) return $this->errorResponse('Lowongan tidak ditemukan', 404);
+
+        $lamaran = $this->repository->getByLowongan($lowongan->id_lowongan, $request->all());
 
         // Statistics for this specific vacancy
-        $statistik = \App\Models\Lamaran::where('id_lowongan', $id_lowongan)
+        $statistik = \App\Models\Lamaran::where('id_lowongan', $lowongan->id_lowongan)
             ->selectRaw('status, COUNT(*) as jumlah')
             ->groupBy('status')
             ->pluck('jumlah', 'status');

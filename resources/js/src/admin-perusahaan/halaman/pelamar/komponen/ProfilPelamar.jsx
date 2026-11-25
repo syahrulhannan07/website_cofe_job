@@ -180,7 +180,7 @@ const ProfilPelamar = ({ pelamar }) => {
                 wajib: reqDoc.wajib === true || reqDoc.wajib === 1 || reqDoc.wajib === "1",
                 terlampir: !!uploaded,
                 format: uploaded?.lokasi_file ? uploaded.lokasi_file.split('.').pop().toUpperCase() : '-',
-                url: uploaded?.lokasi_file ? `/storage/${uploaded.lokasi_file}` : null,
+                url: uploaded?.url || (uploaded?.lokasi_file ? `/storage/${uploaded.lokasi_file}` : null),
             };
         }) 
         : uploadedDocs.map(d => {
@@ -192,7 +192,7 @@ const ProfilPelamar = ({ pelamar }) => {
                 wajib: true,
                 terlampir: true,
                 format: d.lokasi_file ? d.lokasi_file.split('.').pop().toUpperCase() : '-',
-                url: d.lokasi_file ? `/storage/${d.lokasi_file}` : null,
+                url: d.url || (d.lokasi_file ? `/storage/${d.lokasi_file}` : null),
             };
         });
 
