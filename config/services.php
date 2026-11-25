@@ -58,4 +58,10 @@ return [
         'threshold' => env('FACEPLUSPLUS_THRESHOLD', 80.0),
     ],
 
+    'cloudflare' => [
+        'turnstile' => [
+            'secret_key' => env('CLOUDFLARE_TURNSTILE_SECRET_KEY'),
+        ],
+    ],
+
 ];

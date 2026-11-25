@@ -9,6 +9,7 @@ use Database\Factories\ProfilPerusahaanFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
@@ -61,7 +62,13 @@ class SecurityHardeningTest extends TestCase
 
     public function test_login_dibatasi_lima_kali_per_menit_per_ip_dan_identitas(): void
     {
-        config(['cache.default' => 'array']);
+        config([
+            'cache.default' => 'array',
+            'services.cloudflare.turnstile.secret_key' => 'turnstile-test-secret',
+        ]);
+        Http::fake([
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true]),
+        ]);
         Cache::flush();
 
         $pengguna = PenggunaFactory::new()->create([
@@ -73,12 +80,14 @@ class SecurityHardeningTest extends TestCase
             $this->postJson('/api/v1/auth/login', [
                 'email' => $pengguna->email,
                 'kata_sandi' => 'tebakan-salah',
+                'turnstile_token' => 'token-uji',
             ])->assertStatus(401);
         }
 
         $this->postJson('/api/v1/auth/login', [
             'email' => $pengguna->email,
             'kata_sandi' => 'tebakan-salah',
+            'turnstile_token' => 'token-uji',
         ])->assertStatus(429)->assertJsonPath('status', 'error');
 
         $this->postJson('/api/v1/auth/portal-pusat/login', [
@@ -90,11 +99,13 @@ class SecurityHardeningTest extends TestCase
             ->postJson('/api/v1/auth/login', [
                 'email' => 'orang-lain@example.com',
                 'kata_sandi' => 'tebakan-salah',
+                'turnstile_token' => 'token-uji',
             ])->assertStatus(401);
 
         $this->postJson('/api/v1/auth/login', [
             'email' => $pengguna->email,
             'kata_sandi' => 'tebakan-salah',
+            'turnstile_token' => 'token-uji',
         ])->assertStatus(429);
     }
 }

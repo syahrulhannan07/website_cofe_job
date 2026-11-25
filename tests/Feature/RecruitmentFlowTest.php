@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use App\Services\V1\Pelamar\FaceRecognitionService;
 use Tests\TestCase;
 use Illuminate\Support\Facades\Notification;
@@ -39,6 +40,12 @@ class RecruitmentFlowTest extends TestCase
 
         // Put Notification::fake() di sini agar ALL test ter-mocking dari Firebase API secara global
         Notification::fake();
+        config(['services.cloudflare.turnstile.secret_key' => 'turnstile-test-secret']);
+        Http::fake([
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response([
+                'success' => true,
+            ]),
+        ]);
 
         // 1. Seed Jenis Dokumen
         $this->jenisDoc = JenisDokumen::create([
@@ -96,6 +103,13 @@ class RecruitmentFlowTest extends TestCase
             'alamat' => 'Jl. Raya Indramayu No. 41',
             'jenis_kelamin' => 'Laki-laki',
         ]);
+    }
+
+    private function loginWithTurnstile(array $credentials)
+    {
+        return $this->postJson('/api/v1/auth/login', array_merge($credentials, [
+            'turnstile_token' => 'turnstile-test-token',
+        ]));
     }
 
     /**
@@ -174,7 +188,7 @@ class RecruitmentFlowTest extends TestCase
 
         // === 3. LOGIN ADMIN PERUSAHAAN & BUAT LOWONGAN ===
         app('auth')->forgetGuards();
-        $adminLogin = $this->postJson('/api/v1/auth/login', [
+        $adminLogin = $this->loginWithTurnstile([
             'email' => 'ramadhansanjaya24@student.polindra.ac.id',
             'kata_sandi' => 'password',
         ]);
@@ -217,7 +231,7 @@ class RecruitmentFlowTest extends TestCase
 
         // === 4. LOGIN PELAMAR & MELAMAR KERJA ===
         app('auth')->forgetGuards();
-        $pelamarLogin = $this->postJson('/api/v1/auth/login', [
+        $pelamarLogin = $this->loginWithTurnstile([
             'email' => 'sanjayajaya4140@gmail.com',
             'kata_sandi' => 'passoword',
         ]);
@@ -326,7 +340,7 @@ class RecruitmentFlowTest extends TestCase
      */
     public function test_illegal_access_by_pelamar()
     {
-        $pelamarLogin = $this->postJson('/api/v1/auth/login', [
+        $pelamarLogin = $this->loginWithTurnstile([
             'email' => 'sanjayajaya4140@gmail.com',
             'kata_sandi' => 'passoword',
         ]);
@@ -345,7 +359,7 @@ class RecruitmentFlowTest extends TestCase
      */
     public function test_login_failure_invalid_credentials()
     {
-        $response = $this->postJson('/api/v1/auth/login', [
+        $response = $this->loginWithTurnstile([
             'email' => 'sanjayajaya4140@gmail.com',
             'kata_sandi' => 'salahpassword',
         ]);
@@ -363,7 +377,7 @@ class RecruitmentFlowTest extends TestCase
         $this->profilPerusahaan->update(['status_verifikasi' => 'Diterima']);
         $this->adminPerusahaan->update(['status_akun' => 'Aktif']);
 
-        $adminLogin = $this->postJson('/api/v1/auth/login', [
+        $adminLogin = $this->loginWithTurnstile([
             'email' => 'ramadhansanjaya24@student.polindra.ac.id',
             'kata_sandi' => 'password',
         ]);
@@ -394,7 +408,7 @@ class RecruitmentFlowTest extends TestCase
         $this->profilPerusahaan->update(['status_verifikasi' => 'Diterima']);
         $this->adminPerusahaan->update(['status_akun' => 'Aktif']);
         
-        $adminLogin = $this->postJson('/api/v1/auth/login', [
+        $adminLogin = $this->loginWithTurnstile([
             'email' => 'ramadhansanjaya24@student.polindra.ac.id',
             'kata_sandi' => 'password',
         ]);
@@ -422,7 +436,7 @@ class RecruitmentFlowTest extends TestCase
 
         // 2. Login Pelamar & Inisiasi lamaran
         app('auth')->forgetGuards();
-        $pelamarLogin = $this->postJson('/api/v1/auth/login', [
+        $pelamarLogin = $this->loginWithTurnstile([
             'email' => 'sanjayajaya4140@gmail.com',
             'kata_sandi' => 'passoword',
         ]);
@@ -456,7 +470,7 @@ class RecruitmentFlowTest extends TestCase
     {
         $this->adminPerusahaan->update(['status_akun' => 'Diblokir']);
 
-        $response = $this->postJson('/api/v1/auth/login', [
+        $response = $this->loginWithTurnstile([
             'email' => 'ramadhansanjaya24@student.polindra.ac.id',
             'kata_sandi' => 'password',
         ]);
@@ -475,7 +489,7 @@ class RecruitmentFlowTest extends TestCase
         $this->adminPerusahaan->update(['status_akun' => 'Nonaktif']);
 
         // Login tetap bisa berhasil
-        $adminLogin = $this->postJson('/api/v1/auth/login', [
+        $adminLogin = $this->loginWithTurnstile([
             'email' => 'ramadhansanjaya24@student.polindra.ac.id',
             'kata_sandi' => 'password',
         ]);
@@ -511,7 +525,7 @@ class RecruitmentFlowTest extends TestCase
         $this->profilPerusahaan->update(['status_verifikasi' => 'Pending']);
         $this->adminPerusahaan->update(['status_akun' => 'Aktif']);
 
-        $adminLogin = $this->postJson('/api/v1/auth/login', [
+        $adminLogin = $this->loginWithTurnstile([
             'email' => 'ramadhansanjaya24@student.polindra.ac.id',
             'kata_sandi' => 'password',
         ]);
