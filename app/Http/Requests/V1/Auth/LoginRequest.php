@@ -35,6 +35,7 @@ class LoginRequest extends FormRequest
         return [
             'email'      => 'required|string|email',
             'kata_sandi' => 'required|string',
+            'turnstile_token' => 'required|string|max:2048',
         ];
     }
 
@@ -47,6 +48,7 @@ class LoginRequest extends FormRequest
             'email.required'      => 'Kolom email wajib diisi.',
             'email.email'         => 'Format email tidak valid.',
             'kata_sandi.required' => 'Kolom kata sandi wajib diisi.',
+            'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
         ];
     }
 

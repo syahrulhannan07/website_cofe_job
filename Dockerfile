@@ -41,9 +41,10 @@ COPY . .
 
 # Install & build frontend assets
 # Copy .env.example as .env agar Vite bisa membaca variabel VITE_* saat build
+ARG VITE_CLOUDFLARE_TURNSTILE_SITE_KEY
 RUN cp .env.example .env
 RUN npm install
-RUN npm run build
+RUN VITE_CLOUDFLARE_TURNSTILE_SITE_KEY="${VITE_CLOUDFLARE_TURNSTILE_SITE_KEY}" npm run build
 
 # Install dependencies Laravel
 RUN composer install --optimize-autoloader --no-dev

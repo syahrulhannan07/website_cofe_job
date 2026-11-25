@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Turnstile } from '@marsidev/react-turnstile';
 import Navbar from '../../komponen/umum/Navbar';
 import layananAutentikasi from '../../layanan/layananAutentikasi';
 import { masukDenganGoogle } from '../../layanan/firebase';
+
+const turnstileSiteKey = import.meta.env.VITE_CLOUDFLARE_TURNSTILE_SITE_KEY;
 
 const Masuk = () => {
     const [surel, setSurel] = useState('');
@@ -11,6 +14,9 @@ const Masuk = () => {
     const [sedangMemuat, setSedangMemuat] = useState(false);
     const [sedangMemuatGoogle, setSedangMemuatGoogle] = useState(false);
     const [pesanGalat, setPesanGalat] = useState('');
+    const [tokenTurnstile, setTokenTurnstile] = useState('');
+    const [pesanTurnstile, setPesanTurnstile] = useState('');
+    const turnstileRef = useRef(null);
     const navigate = useNavigate();
 
     // State untuk modal Lupa Password
@@ -20,15 +26,26 @@ const Masuk = () => {
     const [pesanResetSukses, setPesanResetSukses] = useState('');
     const [pesanResetGalat, setPesanResetGalat] = useState('');
 
+    const resetTurnstile = () => {
+        setTokenTurnstile('');
+        turnstileRef.current?.reset();
+    };
+
     const menanganiMasuk = async (e) => {
         e.preventDefault();
+        if (!tokenTurnstile) {
+            setPesanGalat('Selesaikan verifikasi Cloudflare sebelum masuk.');
+            return;
+        }
+
         setSedangMemuat(true);
         setPesanGalat('');
 
         try {
             const respons = await layananAutentikasi.masuk({
                 email: surel,
-                kata_sandi: kataSandi
+                kata_sandi: kataSandi,
+                turnstile_token: tokenTurnstile,
             });
 
             // Simpan token dan data pengguna
@@ -50,6 +67,7 @@ const Masuk = () => {
         } catch (error) {
             console.error('Login error:', error);
             setPesanGalat(error.response?.data?.message || 'Gagal masuk. Periksa kembali email dan kata sandi Anda.');
+            resetTurnstile();
         } finally {
             setSedangMemuat(false);
         }
@@ -57,6 +75,11 @@ const Masuk = () => {
 
     // Handler Login dengan Google
     const menanganiGoogleLogin = async () => {
+        if (!tokenTurnstile) {
+            setPesanGalat('Selesaikan verifikasi Cloudflare sebelum masuk.');
+            return;
+        }
+
         setSedangMemuatGoogle(true);
         setPesanGalat('');
 
@@ -68,6 +91,7 @@ const Masuk = () => {
             const respons = await layananAutentikasi.googleAuth({
                 nama_pengguna: user.displayName || user.email.split('@')[0],
                 email: user.email,
+                turnstile_token: tokenTurnstile,
             });
 
             if (respons.token) {
@@ -91,6 +115,7 @@ const Masuk = () => {
             } else {
                 setPesanGalat(error.response?.data?.message || 'Gagal masuk dengan Google. Silakan coba lagi.');
             }
+            resetTurnstile();
         } finally {
             setSedangMemuatGoogle(false);
         }
@@ -216,6 +241,38 @@ const Masuk = () => {
                                     </div>
                                 </div>
 
+                                <div className="grup-input">
+                                    <p className="label-input block text-[15px] text-[#4B2E2B] font-semibold mb-2">
+                                        Verifikasi keamanan
+                                    </p>
+                                    {turnstileSiteKey ? (
+                                        <Turnstile
+                                            ref={turnstileRef}
+                                            siteKey={turnstileSiteKey}
+                                            options={{ theme: 'auto' }}
+                                            onSuccess={(token) => {
+                                                setTokenTurnstile(token);
+                                                setPesanTurnstile('');
+                                            }}
+                                            onExpire={() => {
+                                                setTokenTurnstile('');
+                                                setPesanTurnstile('Verifikasi kedaluwarsa. Selesaikan CAPTCHA kembali.');
+                                            }}
+                                            onError={() => {
+                                                setTokenTurnstile('');
+                                                setPesanTurnstile('CAPTCHA Cloudflare gagal dimuat. Coba muat ulang halaman.');
+                                            }}
+                                        />
+                                    ) : (
+                                        <p className="text-sm text-red-700" role="alert">
+                                            Cloudflare Turnstile belum dikonfigurasi. Isi site key di file .env.
+                                        </p>
+                                    )}
+                                    {pesanTurnstile && (
+                                        <p className="mt-2 text-sm text-red-700" role="alert">{pesanTurnstile}</p>
+                                    )}
+                                </div>
+
                                 {/* Lupa Password & Daftar Links */}
                                 <div className="area-navigasi-bawah flex items-center justify-between mt-1">
                                     <div className="flex items-center gap-1">
@@ -241,7 +298,7 @@ const Masuk = () => {
                                 <div className="area-tombol pt-3">
                                     <button
                                         type="submit"
-                                        disabled={sedangMemuat}
+                                        disabled={sedangMemuat || !tokenTurnstile || !turnstileSiteKey}
                                         className="tombol-masuk w-full bg-[#C69C6D] h-[46px] text-[#4B2E2B] font-bold text-[16px] rounded-full hover:bg-[#b88c5d] transition-all shadow-md active:scale-[0.98] disabled:opacity-70 flex items-center justify-center"
                                     >
                                         {sedangMemuat ? 'Memproses...' : 'Masuk'}
@@ -260,7 +317,7 @@ const Masuk = () => {
                             <button
                                 type="button"
                                 onClick={menanganiGoogleLogin}
-                                disabled={sedangMemuatGoogle}
+                                disabled={sedangMemuatGoogle || !tokenTurnstile || !turnstileSiteKey}
                                 className="tombol-google w-full h-[46px] bg-white border-2 border-[#4B2E2B] rounded-full flex items-center justify-center gap-3 hover:bg-[#F9F5F0] transition-all shadow-sm active:scale-[0.98] disabled:opacity-70 cursor-pointer"
                             >
                                 {/* Google Icon SVG */}

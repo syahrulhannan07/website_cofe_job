@@ -81,6 +81,16 @@ jobs:
           fi
           echo "Firebase config di .env.example OK."
 
+      - name: Guard - Turnstile Site key tersedia
+        env:
+          VITE_CLOUDFLARE_TURNSTILE_SITE_KEY: ${{ vars.VITE_CLOUDFLARE_TURNSTILE_SITE_KEY }}
+        run: |
+          if [ -z "$VITE_CLOUDFLARE_TURNSTILE_SITE_KEY" ]; then
+            echo "ERROR: Tambahkan repository variable VITE_CLOUDFLARE_TURNSTILE_SITE_KEY."
+            exit 1
+          fi
+          echo "Turnstile Site key tersedia."
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
         with:
@@ -109,6 +119,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VITE_CLOUDFLARE_TURNSTILE_SITE_KEY=${{ vars.VITE_CLOUDFLARE_TURNSTILE_SITE_KEY }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

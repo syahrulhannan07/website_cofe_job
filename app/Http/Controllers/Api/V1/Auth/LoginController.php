@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api\V1\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Auth\LoginRequest;
 use App\Services\V1\Auth\AuthService;
+use App\Services\V1\Auth\CloudflareTurnstileService;
 use App\Traits\ApiResponse;
 use App\Models\Pengguna;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -21,7 +23,8 @@ class LoginController extends Controller
      * Injeksi AuthService melalui konstruktor.
      */
     public function __construct(
-        protected AuthService $authService
+        protected AuthService $authService,
+        protected CloudflareTurnstileService $turnstileService
     ) {}
 
     /**
@@ -29,6 +32,10 @@ class LoginController extends Controller
      */
     public function login(LoginRequest $request)
     {
+        if ($captchaError = $this->turnstileError($request->turnstile_token)) {
+            return $captchaError;
+        }
+
         $hasil = $this->authService->prosesMasuk(
             $request->email,
             $request->kata_sandi
@@ -64,8 +71,13 @@ class LoginController extends Controller
         $request->validate([
             'nama_pengguna' => 'required|string',
             'email'         => 'required|email',
-            'fcm_token'     => 'nullable|string'
+            'fcm_token'     => 'nullable|string',
+            'turnstile_token' => 'required|string|max:2048',
         ]);
+
+        if ($captchaError = $this->turnstileError($request->turnstile_token)) {
+            return $captchaError;
+        }
 
         try {
             // 1. Cek apakah email pengguna sudah terdaftar di database
@@ -135,5 +147,27 @@ class LoginController extends Controller
                 'error'   => $e->getMessage()
             ], 500);
         }
+    }
+
+    private function turnstileError(string $token): ?JsonResponse
+    {
+        $verified = $this->turnstileService->verify($token);
+
+        if ($verified === null) {
+            return $this->errorResponse(
+                'Layanan verifikasi Cloudflare sedang tidak tersedia. Silakan coba lagi.',
+                503
+            );
+        }
+
+        if (!$verified) {
+            return $this->errorResponse(
+                'Verifikasi CAPTCHA gagal. Silakan selesaikan kembali.',
+                422,
+                ['turnstile_token' => ['Token Cloudflare tidak valid atau sudah kedaluwarsa.']]
+            );
+        }
+
+        return null;
     }
 }
