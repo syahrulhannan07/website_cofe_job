@@ -15,6 +15,7 @@ return [
 
     'tesseract_path' => env('TESSERACT_PATH', 'tesseract'),
     'tesseract_lang' => env('TESSERACT_LANG', 'ind+eng'),
+    'tessdata_dir' => env('TESSDATA_DIR'),
 
     'pdfinfo_path' => env('PDFINFO_PATH', 'pdfinfo'),
     'pdftoppm_path' => env('PDFTOPPM_PATH', 'pdftoppm'),

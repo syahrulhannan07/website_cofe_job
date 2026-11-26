@@ -5,13 +5,14 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Smalot\PdfParser\Parser;
 use Symfony\Component\Process\Process;
 use Zxing\QrReader;
 
 class NibDiagnose extends Command
 {
     protected $signature = 'nib:diagnose';
-    protected $description = 'Melakukan diagnosa kesiapan infrastruktur OCR, Poppler, Tesseract, QR Decoder, Storage, Queue, dan Database untuk NIB Screening';
+    protected $description = 'Melakukan diagnosa kesiapan infrastruktur PDF Parser, OCR, Poppler, Tesseract, QR Decoder, Storage, Queue, dan Database untuk NIB Screening';
 
     public function handle(): int
     {
@@ -33,6 +34,14 @@ class NibDiagnose extends Command
             'Detail' => 'GD: ' . ($hasGd ? 'Aktif' : 'Tidak Aktif') . ' | Imagick: ' . ($hasImagick ? 'Aktif' : 'Tidak Aktif'),
         ];
 
+        // PDF Parser Library (Smalot\PdfParser\Parser)
+        $pdfParserAvailable = class_exists(Parser::class);
+        $results[] = [
+            'Komponen' => 'PDF Parser Library (Smalot\\PdfParser\\Parser)',
+            'Status' => $pdfParserAvailable ? 'PASS' : 'FAIL',
+            'Detail' => $pdfParserAvailable ? 'Class tersedia di composer.' : 'Class tidak ditemukan. Jalankan composer install.',
+        ];
+
         // 2. Tesseract Binary
         $tesseractBin = config('nib.tesseract_path', 'tesseract');
         $tesseractAvailable = $this->binaryAvailable($tesseractBin);
@@ -51,14 +60,33 @@ class NibDiagnose extends Command
         $langStatus = 'FAIL';
         $langDetail = 'Tidak dapat memuat daftar bahasa';
         if ($tesseractAvailable) {
-            $langProcess = new Process([$tesseractBin, '--list-langs']);
+            $langCommand = [$tesseractBin];
+            $tessdataDir = config('nib.tessdata_dir');
+            if (is_string($tessdataDir) && $tessdataDir !== '' && is_dir($tessdataDir)) {
+                $langCommand[] = '--tessdata-dir';
+                $langCommand[] = $tessdataDir;
+            }
+            $langCommand[] = '--list-langs';
+            $langProcess = new Process($langCommand);
             $langProcess->run();
             if ($langProcess->isSuccessful()) {
                 $output = $langProcess->getOutput();
-                $hasInd = str_contains($output, 'ind');
-                $hasEng = str_contains($output, 'eng');
-                $langStatus = ($hasInd || $hasEng) ? 'PASS' : 'WARNING';
-                $langDetail = 'Ditemukan bahasa: ' . trim(str_replace("\n", ", ", $output));
+                $tersedia = [];
+                foreach (explode("\n", $output) as $line) {
+                    $line = trim($line);
+                    if ($line !== '') {
+                        $tersedia[] = $line;
+                    }
+                }
+                $semuaAda = true;
+                foreach (explode('+', $tesseractLang) as $bahasa) {
+                    $bahasa = trim($bahasa);
+                    if ($bahasa !== '' && !in_array($bahasa, $tersedia, true)) {
+                        $semuaAda = false;
+                    }
+                }
+                $langStatus = $semuaAda ? 'PASS' : 'FAIL';
+                $langDetail = 'Ditemukan: ' . implode(', ', $tersedia);
             }
         }
         $results[] = [

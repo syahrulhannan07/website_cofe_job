@@ -32,8 +32,20 @@ class NibOcrTest extends TestCase
         $cmd = PHP_OS_FAMILY === 'Windows' ? 'where' : 'which';
         $null = PHP_OS_FAMILY === 'Windows' ? '2>nul' : '2>/dev/null';
 
-        foreach (['pdftoppm', 'pdfinfo', 'tesseract'] as $binary) {
-            $output = shell_exec("$cmd $binary $null");
+        foreach (['pdftoppm_path', 'pdfinfo_path', 'tesseract_path'] as $configKey) {
+            $binary = (string) config('nib.' . $configKey);
+            if ($binary === '') {
+                return false;
+            }
+
+            if (is_file($binary)) {
+                if (!is_executable($binary) && PHP_OS_FAMILY !== 'Windows') {
+                    return false;
+                }
+                continue;
+            }
+
+            $output = shell_exec($cmd . ' ' . escapeshellarg($binary) . ' ' . $null);
             if (!is_string($output) || trim($output) === '') {
                 return false;
             }

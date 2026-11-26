@@ -219,7 +219,7 @@ class NibOcrService
     private function tesseractLanguageAvailable(string $tesseractBin, string $lang): bool
     {
         $langsToCheck = explode('+', $lang);
-        $process = new Process([$tesseractBin, '--list-langs']);
+        $process = new Process($this->tesseractCommand($tesseractBin, ['--list-langs']));
         $process->setTimeout(self::TESSERACT_LIST_LANGS_TIMEOUT);
         $process->run();
 
@@ -235,16 +235,31 @@ class NibOcrService
             }
         }
 
-        // Pastikan setidaknya bahasa utama (mis. 'ind' atau bahasa pertama) tersedia
+        // Semua bahasa yang diminta harus tersedia, jika tidak OCR akan menghasilkan teks kosong.
         foreach ($langsToCheck as $l) {
             $lTrim = trim($l);
-            if ($lTrim !== '' && in_array($lTrim, $availableLangs, true)) {
-                return true;
+            if ($lTrim !== '' && !in_array($lTrim, $availableLangs, true)) {
+                return false;
             }
         }
 
-        // Jika tidak ada yang cocok persis tapi --list-langs berhasil, izinkan sebagai warning/pass
         return count($availableLangs) > 0;
+    }
+
+    /**
+     * Susun perintah Tesseract dengan direktori data bahasa opsional.
+     */
+    private function tesseractCommand(string $tesseractBin, array $arguments): array
+    {
+        $command = [$tesseractBin];
+        $tessdataDir = config('nib.tessdata_dir');
+
+        if (is_string($tessdataDir) && $tessdataDir !== '' && is_dir($tessdataDir)) {
+            $command[] = '--tessdata-dir';
+            $command[] = $tessdataDir;
+        }
+
+        return array_merge($command, $arguments);
     }
 
     /**
@@ -309,13 +324,12 @@ class NibOcrService
         $tesseractBin = config('nib.tesseract_path', 'tesseract');
         $tesseractLang = config('nib.tesseract_lang', 'ind+eng');
 
-        $process = new Process([
-            $tesseractBin,
+        $process = new Process($this->tesseractCommand($tesseractBin, [
             $imagePath,
             'stdout',
             '-l', $tesseractLang,
             '--psm', (string) self::DEFAULT_PSM,
-        ]);
+        ]));
         $process->setTimeout(self::OCR_TIMEOUT_PER_PAGE);
         $process->run();
 

@@ -76,7 +76,7 @@ class NibScreeningResultService
 
         // Langkah 2: Jalankan analisis struktur (gunakan hasil ekstraksi yang sudah ada)
         $analyzer = $this->structureAnalyzer ?? new NibDocumentStructureAnalyzerService($extractor);
-        $analysisResult = $analyzer->analyze($id_nib, $profilPerusahaan);
+        $analysisResult = $analyzer->analyze($id_nib, $profilPerusahaan, $extractionResult);
 
         // Langkah 3: Gabungkan hasil
         $merged = $this->mergeResults($extractionResult, $analysisResult, $nib);

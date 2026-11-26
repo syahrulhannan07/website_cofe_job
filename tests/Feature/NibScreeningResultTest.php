@@ -1209,4 +1209,36 @@ class NibScreeningResultTest extends TestCase
             $this->assertArrayHasKey($key, $result['ringkasan'], 'Kunci ringkasan "' . $key . '" harus ada.');
         }
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function analisis_struktur_menerima_hasil_ekstraksi_yang_sudah_dihitung(): void
+    {
+        $ekstraksi = [
+            'status_ekstraksi' => 'BERHASIL',
+            'fields' => [],
+            'qr' => ['ditemukan' => false],
+            'perbandingan' => [],
+            'perlu_review_manual' => false,
+            'alasan_review' => null,
+        ];
+
+        $extractor = Mockery::mock(NibDataExtractorService::class);
+        $extractor->shouldReceive('extract')->once()->andReturn($ekstraksi);
+
+        $analyzer = Mockery::mock(NibDocumentStructureAnalyzerService::class);
+        $analyzer->shouldReceive('analyze')
+            ->once()
+            ->withArgs(function ($idNib, $profil, $hasilEkstraksi) use ($ekstraksi) {
+                return $idNib === $this->testNibId && $hasilEkstraksi === $ekstraksi;
+            })
+            ->andReturn([
+                'status_analisis' => 'ANALISIS_LENGKAP',
+                'temuan' => [],
+            ]);
+
+        $service = new NibScreeningResultService($extractor, $analyzer);
+        $result = $service->generate($this->testNibId);
+
+        $this->assertSame('BERHASIL', $result['status_proses']);
+    }
 }

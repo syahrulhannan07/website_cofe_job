@@ -2,6 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../../layanan/api';
 import MapLokasi from '../../../komponen/umum/MapLokasi';
+import { useInteraksi } from '../../../komponen/umum/PenyediaInteraksi';
+
+const KBLI_TARGET_KODE = ['56303', '56304'];
 
 const DetailVerifikasi = () => {
     const { id } = useParams();

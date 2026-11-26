@@ -26,14 +26,20 @@ Buka file `.env` di root proyek Anda, lalu sesuaikan konfigurasi path berikut se
 ```env
 TESSERACT_PATH="C:/Program Files/Tesseract-OCR/tesseract.exe"
 TESSERACT_LANG=ind+eng
+# Opsional: isi bila file *.traineddata tidak berada di direktori bawaan Tesseract.
+# Direktori ini harus memuat semua bahasa pada TESSERACT_LANG (mis. ind.traineddata dan eng.traineddata).
+TESSDATA_DIR="C:/path/ke/tessdata"
 
 PDFINFO_PATH="C:/poppler/Library/bin/pdfinfo.exe"
 PDFTOPPM_PATH="C:/poppler/Library/bin/pdftoppm.exe"
+PDFIMAGES_PATH="C:/poppler/Library/bin/pdfimages.exe"
 
 NIB_OCR_TIMEOUT=120
 NIB_PDF_DPI=200
 NIB_MAX_PDF_PAGES=50
 ```
+
+Pastikan dependency Composer terpasang (`composer install`), karena parsing PDF dan decoder QR memakai `smalot/pdfparser` dan `khanamiryan/qrcode-detector-decoder`. Perintah `php artisan nib:diagnose` akan melaporkan `FAIL` bila library atau binary di atas belum tersedia.
 
 ### 4. Verifikasi Instalasi & Diagnostik
 Jalankan perintah Artisan berikut di PowerShell untuk memastikan semua komponen terbaca dengan sukses (`PASS`):

@@ -57,6 +57,7 @@ class NibDocumentStructureAnalyzerService
      *
      * @param  string  $id_nib  Primary key record NIB
      * @param  ProfilPerusahaan|null  $profilPerusahaan  Profil perusahaan untuk perbandingan (opsional)
+     * @param  array|null  $extractionResult  Hasil ekstraksi yang sudah dihitung (opsional, menghindari ekstraksi ulang)
      * @return array{
      *     status_analisis: string,
      *     karakteristik_dokumen: array,
@@ -67,7 +68,7 @@ class NibDocumentStructureAnalyzerService
      *     alasan_review: string|null
      * }
      */
-    public function analyze(string $id_nib, ?ProfilPerusahaan $profilPerusahaan = null): array
+    public function analyze(string $id_nib, ?ProfilPerusahaan $profilPerusahaan = null, ?array $extractionResult = null): array
     {
         $nib = Nib::where('id_nib', $id_nib)->first();
 
@@ -89,9 +90,12 @@ class NibDocumentStructureAnalyzerService
             );
         }
 
-        // Jalankan ekstraksi data melalui NibDataExtractorService
-        $extractor = $this->dataExtractor ?? new NibDataExtractorService();
-        $extractionResult = $extractor->extract($id_nib, $profilPerusahaan);
+        // Gunakan hasil ekstraksi yang sudah dihitung bila tersedia,
+        // jika tidak, jalankan ekstraksi data melalui NibDataExtractorService.
+        if ($extractionResult === null) {
+            $extractor = $this->dataExtractor ?? new NibDataExtractorService();
+            $extractionResult = $extractor->extract($id_nib, $profilPerusahaan);
+        }
 
         // Analisis karakteristik dokumen
         $karakteristik = $this->analisisKarakteristikDokumen($extractionResult, $nib);
