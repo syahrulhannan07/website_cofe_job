@@ -24,27 +24,40 @@ use Zxing\QrReader;
 class NibQrDecoderService
 {
     public const STATUS_QR_FOUND = 'QR_FOUND';
+
     public const STATUS_QR_NOT_FOUND = 'QR_NOT_FOUND';
+
     public const STATUS_QR_UNREADABLE = 'QR_UNREADABLE';
+
     public const STATUS_INVALID_DOCUMENT = 'INVALID_DOCUMENT';
+
     public const STATUS_QR_FAILED = 'QR_FAILED';
+
     public const STATUS_QR_UNAVAILABLE = 'QR_UNAVAILABLE';
 
     // Alias konseptual (tetap konsisten dengan status yang ada).
     public const STATUS_QR_DECODE_ERROR = self::STATUS_QR_FAILED;
 
+    private int $embeddedZxingCalls = 0;
+
+    private ?int $currentImageIndex = null;
+
     private const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
+
     private const MAX_PAGE_COUNT = 50;
+
     private const STORAGE_DISK = 'local';
 
     private const PDFINFO_TIMEOUT = 60;
+
     private const RENDER_TIMEOUT = 300;
+
     private const PDFIMAGES_TIMEOUT = 120;
 
     /**
      * Dekode QR Code dari dokumen NIB yang dimiloki oleh record NIB.
      *
-     * @param  string $id_nib  Primary key record NIB (bukan path file sembarang)
+     * @param  string  $id_nib  Primary key record NIB (bukan path file sembarang)
      * @return array{
      *     status: string,
      *     page_count: int|null,
@@ -63,17 +76,17 @@ class NibQrDecoderService
         try {
             $nib = Nib::where('id_nib', $id_nib)->first();
 
-            if (!$nib) {
+            if (! $nib) {
                 return $this->failedResult('Record NIB tidak ditemukan.', null, null);
             }
 
             $path = $nib->dokumen_nib ?? null;
 
-            if (!$path) {
+            if (! $path) {
                 return $this->failedResult('Dokumen NIB tidak tersedia.', null, null);
             }
 
-            if (!Storage::disk(self::STORAGE_DISK)->exists($path)) {
+            if (! Storage::disk(self::STORAGE_DISK)->exists($path)) {
                 return $this->failedResult('Berkas dokumen NIB tidak ditemukan di private storage.', null, null);
             }
 
@@ -94,7 +107,7 @@ class NibQrDecoderService
                 return $this->invalidDocumentResult('Format dokumen tidak didukung (PDF, JPEG, atau PNG).');
             }
 
-            if (!$this->qrDecoderAvailable()) {
+            if (! $this->qrDecoderAvailable()) {
                 return $this->unavailableResult('Decoder QR Code atau dukungan gambir (GD/Imagick) tidak tersedia.');
             }
 
@@ -102,12 +115,12 @@ class NibQrDecoderService
                 $pdfinfoBin = config('nib.pdfinfo_path', 'pdfinfo');
                 $pdftoppmBin = config('nib.pdftoppm_path', 'pdftoppm');
 
-                if (!$this->binaryAvailable($pdfinfoBin) || !$this->binaryAvailable($pdftoppmBin)) {
+                if (! $this->binaryAvailable($pdfinfoBin) || ! $this->binaryAvailable($pdftoppmBin)) {
                     return $this->unavailableResult('Binary Poppler (pdfinfo/pdftoppm) tidak tersedia untuk PDF.');
                 }
 
                 $tempDir = $this->createTempDir();
-                $inputPath = $tempDir . DIRECTORY_SEPARATOR . 'source.pdf';
+                $inputPath = $tempDir.DIRECTORY_SEPARATOR.'source.pdf';
                 file_put_contents($inputPath, $fileContents);
 
                 $pageCount = $this->countPages($inputPath);
@@ -123,7 +136,11 @@ class NibQrDecoderService
                 // Pra-pindai gambar tertanam: QR OSS sering disimpan sebagai
                 // gambar terpisah sehingga jauh lebih cepat dan akurat dibaca
                 // langsung tanpa merender seluruh halaman.
+                $startedAtEmbedded = NibScreeningMetrics::start();
                 $embeddedResult = $this->decodeEmbeddedImages($inputPath, $pageCount);
+                NibScreeningMetrics::log('qr_pdfimages_prescan', $startedAtEmbedded, [
+                    'id_nib' => $id_nib,
+                ]);
 
                 if ($embeddedResult !== null) {
                     return $embeddedResult;
@@ -135,10 +152,17 @@ class NibQrDecoderService
                 $unreadable = false;
 
                 // Pass 1: resolusi awal.
+                $startedAtRender = NibScreeningMetrics::start();
                 $images = $this->renderPages($inputPath, $tempDir, $baseDpi);
+                NibScreeningMetrics::log('qr_pdf_render', $startedAtRender, [
+                    'id_nib' => $id_nib,
+                    'dpi' => $baseDpi,
+                    'pass' => 'base',
+                ]);
 
                 if (count($images) === 0) {
                     Log::warning('NIB QR decode: No images rendered', ['id_nib' => $id_nib]);
+
                     return $this->unreadableResult('Tidak ada halaman yang berhasil dirender.', $pageCount);
                 }
 
@@ -155,40 +179,62 @@ class NibQrDecoderService
                 }
 
                 // Pass fallback: resolusi lebih tinggi (hanya jika belum ditemukan).
-                foreach ($fallbackDpis as $fallbackDpi) {
-                    $fallbackDpi = (int) $fallbackDpi;
-                    if ($fallbackDpi <= 0 || $fallbackDpi === $baseDpi) {
-                        continue;
-                    }
+                $fallbackStartedAt = null;
 
-                    // Render ulang ke direktori terpisah agar tidak menimpa.
-                    $fallbackDir = $this->createTempDir();
-                    try {
-                        $fallbackInput = $fallbackDir . DIRECTORY_SEPARATOR . 'source.pdf';
-                        file_put_contents($fallbackInput, $fileContents);
-                        $fallbackImages = $this->renderPages($fallbackInput, $fallbackDir, $fallbackDpi);
-
-                        if (count($fallbackImages) === 0) {
+                try {
+                    foreach ($fallbackDpis as $fallbackDpi) {
+                        $fallbackDpi = (int) $fallbackDpi;
+                        if ($fallbackDpi <= 0 || $fallbackDpi === $baseDpi) {
                             continue;
                         }
 
-                        $fallbackUnreadable = false;
-                        $fallbackResult = $this->scanRenderedPages(
-                            $fallbackImages,
-                            $pageCount,
-                            $fallbackDpi,
-                            $fallbackUnreadable
-                        );
-
-                        if ($fallbackResult !== null) {
-                            return $fallbackResult;
+                        if ($fallbackStartedAt === null) {
+                            $fallbackStartedAt = NibScreeningMetrics::start();
                         }
 
-                        if ($fallbackUnreadable) {
-                            $unreadable = true;
+                        // Render ulang ke direktori terpisah agar tidak menimpa.
+                        $fallbackDir = $this->createTempDir();
+                        try {
+                            $fallbackInput = $fallbackDir.DIRECTORY_SEPARATOR.'source.pdf';
+                            file_put_contents($fallbackInput, $fileContents);
+
+                            $startedAtRender = NibScreeningMetrics::start();
+                            $fallbackImages = $this->renderPages($fallbackInput, $fallbackDir, $fallbackDpi);
+                            NibScreeningMetrics::log('qr_pdf_render', $startedAtRender, [
+                                'id_nib' => $id_nib,
+                                'dpi' => $fallbackDpi,
+                                'pass' => 'fallback',
+                            ]);
+
+                            if (count($fallbackImages) === 0) {
+                                continue;
+                            }
+
+                            $fallbackUnreadable = false;
+                            $fallbackResult = $this->scanRenderedPages(
+                                $fallbackImages,
+                                $pageCount,
+                                $fallbackDpi,
+                                $fallbackUnreadable
+                            );
+
+                            if ($fallbackResult !== null) {
+                                return $fallbackResult;
+                            }
+
+                            if ($fallbackUnreadable) {
+                                $unreadable = true;
+                            }
+                        } finally {
+                            $this->cleanupTempDir($fallbackDir);
                         }
-                    } finally {
-                        $this->cleanupTempDir($fallbackDir);
+                    }
+                } finally {
+                    if ($fallbackStartedAt !== null) {
+                        NibScreeningMetrics::log('qr_dpi_fallback', $fallbackStartedAt, [
+                            'id_nib' => $id_nib,
+                            'fallback_dpi_count' => count($fallbackDpis),
+                        ]);
                     }
                 }
 
@@ -260,8 +306,8 @@ class NibQrDecoderService
     /**
      * Pindai daftar gambar yang sudah dirender; kembalikan hasil QR_FOUND jika ditemukan.
      *
-     * @param  list<string> $images
-     * @return array|null  Hasil QR_FOUND atau null jika tidak ditemukan
+     * @param  list<string>  $images
+     * @return array|null Hasil QR_FOUND atau null jika tidak ditemukan
      */
     private function scanRenderedPages(array $images, int $pageCount, int $dpi, bool &$unreadable): ?array
     {
@@ -271,6 +317,7 @@ class NibQrDecoderService
 
             if ($imageBytes === false) {
                 $unreadable = true;
+
                 continue;
             }
 
@@ -278,11 +325,12 @@ class NibQrDecoderService
 
             if ($decoded['found']) {
                 Log::info('NIB QR decode: QR found', [
-                    'id_nib' => null,
+                    'id_nib' => NibScreeningMetrics::idNib(),
                     'page' => $pageNumber,
                     'method' => $decoded['method'],
                     'dpi' => $dpi,
                 ]);
+
                 return [
                     'status' => self::STATUS_QR_FOUND,
                     'page_count' => $pageCount,
@@ -328,7 +376,7 @@ class NibQrDecoderService
      */
     private function qrDecoderAvailable(): bool
     {
-        if (!class_exists(QrReader::class)) {
+        if (! class_exists(QrReader::class)) {
             return false;
         }
 
@@ -345,8 +393,8 @@ class NibQrDecoderService
         }
 
         $cmd = PHP_OS_FAMILY === 'Windows'
-            ? "where " . escapeshellarg($binary) . " 2>nul"
-            : "which " . escapeshellarg($binary) . " 2>/dev/null";
+            ? 'where '.escapeshellarg($binary).' 2>nul'
+            : 'which '.escapeshellarg($binary).' 2>/dev/null';
 
         $output = shell_exec($cmd);
 
@@ -363,7 +411,7 @@ class NibQrDecoderService
         $process->setTimeout(self::PDFINFO_TIMEOUT);
         $process->run();
 
-        if (!$process->isSuccessful()) {
+        if (! $process->isSuccessful()) {
             return null;
         }
 
@@ -381,7 +429,7 @@ class NibQrDecoderService
      */
     private function renderPages(string $pdfPath, string $tempDir, int $dpi): array
     {
-        $prefix = $tempDir . DIRECTORY_SEPARATOR . 'page';
+        $prefix = $tempDir.DIRECTORY_SEPARATOR.'page';
         $pdftoppmBin = config('nib.pdftoppm_path', 'pdftoppm');
 
         $process = new Process([
@@ -394,14 +442,14 @@ class NibQrDecoderService
         $process->setTimeout(self::RENDER_TIMEOUT);
         $process->run();
 
-        if (!$process->isSuccessful()) {
-            throw new \RuntimeException('pdftoppm gagal: ' . $process->getErrorOutput());
+        if (! $process->isSuccessful()) {
+            throw new \RuntimeException('pdftoppm gagal: '.$process->getErrorOutput());
         }
 
-        $files = glob($tempDir . DIRECTORY_SEPARATOR . 'page-*.png');
+        $files = glob($tempDir.DIRECTORY_SEPARATOR.'page-*.png');
         $files = $files ?: [];
 
-        usort($files, fn(string $a, string $b) => $this->imagePageNumber($a) <=> $this->imagePageNumber($b));
+        usort($files, fn (string $a, string $b) => $this->imagePageNumber($a) <=> $this->imagePageNumber($b));
 
         return array_values($files);
     }
@@ -414,16 +462,26 @@ class NibQrDecoderService
     {
         $pdfimagesBin = $this->resolvePdfimagesBinary();
 
-        if (!$this->binaryAvailable($pdfimagesBin)) {
+        if (! $this->binaryAvailable($pdfimagesBin)) {
             return null;
         }
 
         $maxImages = (int) config('nib.qr_embedded_max_images', 10);
         $tempDir = $this->createTempDir();
 
-        try {
-            $prefix = $tempDir . DIRECTORY_SEPARATOR . 'emb';
+        $this->embeddedZxingCalls = 0;
+        $this->currentImageIndex = null;
 
+        $files = [];
+        $selectedFiles = [];
+        $attempted = 0;
+        $unreadable = 0;
+        $processed = 0;
+
+        try {
+            $prefix = $tempDir.DIRECTORY_SEPARATOR.'emb';
+
+            $extractStart = NibScreeningMetrics::start();
             $process = new Process([
                 $pdfimagesBin,
                 '-png',
@@ -434,26 +492,78 @@ class NibQrDecoderService
             $process->setTimeout(self::PDFIMAGES_TIMEOUT);
             $process->run();
 
-            if (!$process->isSuccessful()) {
+            $files = [];
+            if ($process->isSuccessful()) {
+                $files = glob($tempDir.DIRECTORY_SEPARATOR.'emb-*.png') ?: [];
+            }
+
+            $selectedFiles = $maxImages > 0 ? array_slice($files, 0, $maxImages) : $files;
+
+            NibScreeningMetrics::log('qr_embedded_extract', $extractStart, [
+                'total_images_extracted' => count($files),
+                'total_images_selected' => count($selectedFiles),
+            ]);
+
+            if (count($selectedFiles) === 0) {
+                $this->logEmbeddedPrescanSummary(
+                    $files,
+                    $selectedFiles,
+                    0,
+                    0,
+                    0,
+                    false,
+                    null,
+                    $process->isSuccessful() ? 'no_images_extracted' : 'extraction_failed'
+                );
+
                 return null;
             }
 
-            $files = glob($tempDir . DIRECTORY_SEPARATOR . 'emb-*.png') ?: [];
+            foreach ($selectedFiles as $index => $file) {
+                $this->currentImageIndex = $index;
+                $attempted++;
 
-            if ($maxImages > 0) {
-                $files = array_slice($files, 0, $maxImages);
-            }
-
-            foreach ($files as $file) {
                 $imageBytes = @file_get_contents($file);
 
                 if ($imageBytes === false) {
+                    $unreadable++;
+
+                    NibScreeningMetrics::log('qr_embedded_image', NibScreeningMetrics::start(), [
+                        'image_index' => $index,
+                        'image_bytes' => 0,
+                        'image_width' => null,
+                        'image_height' => null,
+                        'image_found' => false,
+                        'image_strategy_found' => null,
+                        'image_unreadable' => true,
+                        'stage' => 'qr_embedded_image',
+                    ]);
+
                     continue;
                 }
 
                 $decoded = $this->decodeEmbeddedImageBytes($imageBytes);
 
+                if ($decoded['unreadable']) {
+                    $unreadable++;
+                } else {
+                    $processed++;
+                }
+
                 if ($decoded['found']) {
+                    $this->logEmbeddedPrescanSummary(
+                        $files,
+                        $selectedFiles,
+                        $attempted,
+                        $unreadable,
+                        $processed,
+                        true,
+                        $decoded['method'],
+                        'qr_found'
+                    );
+
+                    $this->currentImageIndex = null;
+
                     return [
                         'status' => self::STATUS_QR_FOUND,
                         'page_count' => $pageCount,
@@ -467,16 +577,79 @@ class NibQrDecoderService
                 }
             }
 
+            $this->logEmbeddedPrescanSummary(
+                $files,
+                $selectedFiles,
+                $attempted,
+                $unreadable,
+                $processed,
+                false,
+                null,
+                'all_images_processed'
+            );
+
+            $this->currentImageIndex = null;
+
             return null;
         } catch (\Throwable $e) {
+            $this->currentImageIndex = null;
+
             Log::warning('NIB QR decode: embedded image extraction failed', [
                 'error' => $e->getMessage(),
             ]);
+
+            $this->logEmbeddedPrescanSummary(
+                $files,
+                $selectedFiles,
+                $attempted,
+                $unreadable,
+                $processed,
+                false,
+                null,
+                'exception'
+            );
 
             return null;
         } finally {
             $this->cleanupTempDir($tempDir);
         }
+    }
+
+    /**
+     * Catat ringkasan prescan embedded image: satu log per prescan, tercatat
+     * juga untuk kondisi tidak ada gambar yang diekstrak, extraction gagal,
+     * atau exception terjadi.
+     *
+     * @param  list<string>  $files  Daftar file yang diekstrak
+     * @param  list<string>  $selectedFiles  Daftar file yang masuk pada prescan
+     * @param  int  $attempted  Jumlah gambar yang masuk pada loop prescan
+     * @param  int  $unreadable  Jumlah gambar yang gagal dibaca
+     * @param  int  $processed  Jumlah gambar yang selesai di decoding (found atau tidak-found)
+     * @param  bool  $qrFound  Apakah QR ditemukan
+     * @param  string|null  $strategyThatFound  Strategi yang menemukan QR
+     * @param  string  $stopReason  Alasan penghentian prescan
+     */
+    private function logEmbeddedPrescanSummary(
+        array $files,
+        array $selectedFiles,
+        int $attempted,
+        int $unreadable,
+        int $processed,
+        bool $qrFound,
+        ?string $strategyThatFound,
+        string $stopReason
+    ): void {
+        NibScreeningMetrics::log('qr_embedded_prescan_summary', NibScreeningMetrics::start(), [
+            'total_images_extracted' => count($files),
+            'total_images_selected' => count($selectedFiles),
+            'total_images_attempted' => $attempted,
+            'total_images_processed' => $processed,
+            'total_images_unreadable' => $unreadable,
+            'total_zxing_calls' => $this->embeddedZxingCalls,
+            'qr_found' => $qrFound,
+            'strategy_that_found' => $strategyThatFound,
+            'stop_reason' => $stopReason,
+        ]);
     }
 
     /**
@@ -495,8 +668,8 @@ class NibQrDecoderService
         $directory = dirname($pdftoppm);
 
         if ($directory !== '.' && $directory !== '') {
-            $candidate = $directory . DIRECTORY_SEPARATOR . 'pdfimages'
-                . (PHP_OS_FAMILY === 'Windows' ? '.exe' : '');
+            $candidate = $directory.DIRECTORY_SEPARATOR.'pdfimages'
+                .(PHP_OS_FAMILY === 'Windows' ? '.exe' : '');
 
             if ($this->binaryAvailable($candidate)) {
                 return $candidate;
@@ -514,48 +687,64 @@ class NibQrDecoderService
      */
     private function decodeEmbeddedImageBytes(string $imageBytes): array
     {
-        $gd = @imagecreatefromstring($imageBytes);
+        $imageStart = NibScreeningMetrics::start();
 
-        if ($gd === false) {
-            return ['found' => false, 'content' => null, 'unreadable' => true, 'method' => null];
-        }
-
+        $gd = null;
         $scaled = null;
-        $width = imagesx($gd);
-        $height = imagesy($gd);
-        $maxPixels = (int) config('nib.qr_max_pixels', 4000000);
-
-        if ($maxPixels > 0 && ($width * $height) > $maxPixels) {
-            $ratio = sqrt($maxPixels / ($width * $height));
-            $newWidth = max(1, (int) floor($width * $ratio));
-            $newHeight = max(1, (int) floor($height * $ratio));
-            $candidate = imagescale($gd, $newWidth, $newHeight, IMG_BICUBIC);
-
-            if ($candidate !== false) {
-                $scaled = $candidate;
-            }
-        }
-
-        $work = $scaled ?? $gd;
+        $grayBase = null;
+        $width = null;
+        $height = null;
+        $result = null;
+        $foundStrategy = null;
 
         try {
+            $gd = @imagecreatefromstring($imageBytes);
+
+            if ($gd === false) {
+                $gd = null;
+
+                return ['found' => false, 'content' => null, 'unreadable' => true, 'method' => null];
+            }
+
+            $width = imagesx($gd);
+            $height = imagesy($gd);
+            $maxPixels = (int) config('nib.qr_max_pixels', 4000000);
+
+            if ($maxPixels > 0 && ($width * $height) > $maxPixels) {
+                $ratio = sqrt($maxPixels / ($width * $height));
+                $newWidth = max(1, (int) floor($width * $ratio));
+                $newHeight = max(1, (int) floor($height * $ratio));
+                $candidate = imagescale($gd, $newWidth, $newHeight, IMG_BICUBIC);
+
+                if ($candidate !== false) {
+                    $scaled = $candidate;
+                }
+            }
+
+            $work = $scaled ?? $gd;
+
             $result = $this->decodeGdImage($work, 0, 'embedded_image:original');
             if ($result['found']) {
+                $foundStrategy = 'embedded_image:original';
+
                 return $result;
             }
 
-            $gray = $this->toGrayscale($work);
-            $result = $this->decodeGdImage($gray, 0, 'embedded_image:grayscale');
-            imagedestroy($gray);
+            $grayBase = $this->toGrayscale($work);
+            $result = $this->decodeGdImage($grayBase, 0, 'embedded_image:grayscale');
             if ($result['found']) {
+                $foundStrategy = 'embedded_image:grayscale';
+
                 return $result;
             }
 
-            $threshold = $this->toGrayscale($work);
+            $threshold = $this->copyGdImage($grayBase);
             @imagefilter($threshold, IMG_FILTER_CONTRAST, -100);
             $result = $this->decodeGdImage($threshold, 0, 'embedded_image:threshold');
             imagedestroy($threshold);
             if ($result['found']) {
+                $foundStrategy = 'embedded_image:threshold';
+
                 return $result;
             }
 
@@ -567,9 +756,11 @@ class NibQrDecoderService
                 $upscaled = imagescale($work, $w * $factor, $h * $factor, IMG_BICUBIC);
 
                 if ($upscaled !== false) {
-                    $result = $this->decodeGdImage($upscaled, 0, 'embedded_image:upscale_' . $factor . 'x');
+                    $result = $this->decodeGdImage($upscaled, 0, 'embedded_image:upscale_'.$factor.'x');
                     imagedestroy($upscaled);
                     if ($result['found']) {
+                        $foundStrategy = 'embedded_image:upscale_'.$factor.'x';
+
                         return $result;
                     }
                 }
@@ -577,10 +768,26 @@ class NibQrDecoderService
 
             return ['found' => false, 'content' => null, 'unreadable' => false, 'method' => null];
         } finally {
+            NibScreeningMetrics::log('qr_embedded_image', $imageStart, [
+                'image_index' => $this->currentImageIndex ?? -1,
+                'image_bytes' => strlen($imageBytes),
+                'image_width' => $width,
+                'image_height' => $height,
+                'image_found' => $result['found'] ?? false,
+                'image_strategy_found' => $foundStrategy,
+                'image_unreadable' => $result['unreadable'] ?? true,
+                'stage' => 'qr_embedded_image',
+            ]);
+
+            if ($grayBase !== null) {
+                imagedestroy($grayBase);
+            }
             if ($scaled !== null) {
                 imagedestroy($scaled);
             }
-            imagedestroy($gd);
+            if ($gd !== null) {
+                imagedestroy($gd);
+            }
         }
     }
 
@@ -655,7 +862,7 @@ class NibQrDecoderService
         $unreadable = false;
 
         // 1. Asli
-        $r = $this->decodeGdImage($base, $dpi, $baseMethod . ':original');
+        $r = $this->decodeGdImage($base, $dpi, $baseMethod.':original');
         if ($r['found']) {
             return $r;
         }
@@ -671,46 +878,49 @@ class NibQrDecoderService
         }
 
         // 2. Grayscale
-        $gray = $this->toGrayscale($base);
-        $r = $this->decodeGdImage($gray, $dpi, $baseMethod . ':grayscale');
-        imagedestroy($gray);
-        if ($r['found']) {
-            return $r;
-        }
-        if ($r['unreadable']) {
-            $unreadable = true;
-        }
+        $grayBase = $this->toGrayscale($base);
+        try {
+            $r = $this->decodeGdImage($grayBase, $dpi, $baseMethod.':grayscale');
+            if ($r['found']) {
+                return $r;
+            }
+            if ($r['unreadable']) {
+                $unreadable = true;
+            }
 
-        if ($this->timeBudgetExceeded($deadline)) {
-            return ['found' => false, 'content' => null, 'unreadable' => $unreadable, 'method' => null];
-        }
+            if ($this->timeBudgetExceeded($deadline)) {
+                return ['found' => false, 'content' => null, 'unreadable' => $unreadable, 'method' => null];
+            }
 
-        // 3. Peningkatan kontras
-        $contrast = $this->toGrayscale($base);
-        @imagefilter($contrast, IMG_FILTER_CONTRAST, -40);
-        $r = $this->decodeGdImage($contrast, $dpi, $baseMethod . ':contrast');
-        imagedestroy($contrast);
-        if ($r['found']) {
-            return $r;
-        }
-        if ($r['unreadable']) {
-            $unreadable = true;
-        }
+            // 3. Peningkatan kontras
+            $contrast = $this->copyGdImage($grayBase);
+            @imagefilter($contrast, IMG_FILTER_CONTRAST, -40);
+            $r = $this->decodeGdImage($contrast, $dpi, $baseMethod.':contrast');
+            imagedestroy($contrast);
+            if ($r['found']) {
+                return $r;
+            }
+            if ($r['unreadable']) {
+                $unreadable = true;
+            }
 
-        if ($this->timeBudgetExceeded($deadline)) {
-            return ['found' => false, 'content' => null, 'unreadable' => $unreadable, 'method' => null];
-        }
+            if ($this->timeBudgetExceeded($deadline)) {
+                return ['found' => false, 'content' => null, 'unreadable' => $unreadable, 'method' => null];
+            }
 
-        // 4. Threshold binarization (kontras ekstrem, cepat)
-        $thrImg = $this->toGrayscale($base);
-        @imagefilter($thrImg, IMG_FILTER_CONTRAST, -100);
-        $r = $this->decodeGdImage($thrImg, $dpi, $baseMethod . ':threshold');
-        imagedestroy($thrImg);
-        if ($r['found']) {
-            return $r;
-        }
-        if ($r['unreadable']) {
-            $unreadable = true;
+            // 4. Threshold binarization (kontras ekstrem, cepat)
+            $thrImg = $this->copyGdImage($grayBase);
+            @imagefilter($thrImg, IMG_FILTER_CONTRAST, -100);
+            $r = $this->decodeGdImage($thrImg, $dpi, $baseMethod.':threshold');
+            imagedestroy($thrImg);
+            if ($r['found']) {
+                return $r;
+            }
+            if ($r['unreadable']) {
+                $unreadable = true;
+            }
+        } finally {
+            imagedestroy($grayBase);
         }
 
         if ($this->timeBudgetExceeded($deadline)) {
@@ -726,9 +936,10 @@ class NibQrDecoderService
             }
             $upscaled = imagescale($base, $w * $factor, $h * $factor, IMG_BICUBIC);
             if ($upscaled !== false) {
-                $r = $this->decodeGdImage($upscaled, $dpi, $baseMethod . ':upscale_' . $factor . 'x');
+                $r = $this->decodeGdImage($upscaled, $dpi, $baseMethod.':upscale_'.$factor.'x');
                 if ($r['found']) {
                     imagedestroy($upscaled);
+
                     return $r;
                 }
                 if ($r['unreadable']) {
@@ -746,7 +957,7 @@ class NibQrDecoderService
         foreach ([90, 180, 270] as $angle) {
             $rotated = imagerotate($base, $angle, 0);
             if ($rotated !== false) {
-                $r = $this->decodeGdImage($rotated, $dpi, $baseMethod . ':rotate_' . $angle);
+                $r = $this->decodeGdImage($rotated, $dpi, $baseMethod.':rotate_'.$angle);
                 imagedestroy($rotated);
                 if ($r['found']) {
                     return $r;
@@ -795,8 +1006,12 @@ class NibQrDecoderService
         $tileH = (int) ceil($h / $rows * (1 + $overlap));
         $stepX = (int) floor($w / $cols);
         $stepY = (int) floor($h / $rows);
-        if ($stepX < 1) { $stepX = 1; }
-        if ($stepY < 1) { $stepY = 1; }
+        if ($stepX < 1) {
+            $stepX = 1;
+        }
+        if ($stepY < 1) {
+            $stepY = 1;
+        }
 
         $unreadable = false;
 
@@ -822,9 +1037,10 @@ class NibQrDecoderService
                 imagecopy($crop, $base, 0, 0, $x, $y, $rw, $rh);
 
                 // Margin sudah tercakup oleh region yang cukup besar; decode.
-                $r = $this->decodeGdImage($crop, $dpi, $baseMethod . ':region');
+                $r = $this->decodeGdImage($crop, $dpi, $baseMethod.':region');
                 if ($r['found']) {
                     imagedestroy($crop);
+
                     return $r;
                 }
                 if ($r['unreadable']) {
@@ -844,11 +1060,38 @@ class NibQrDecoderService
     }
 
     /**
-     * Decode satu GD image dengan Zxing.
+     * Decode satu GD image dengan Zxing, sambil mencatat durasi per strategi.
+     */
+    private function decodeGdImage(\GdImage $gd, int $dpi, string $method): array
+    {
+        $isEmbeddedImage = str_starts_with($method, 'embedded_image:');
+        if ($isEmbeddedImage) {
+            $this->embeddedZxingCalls++;
+        }
+
+        $startedAt = NibScreeningMetrics::start();
+        $result = $this->runZxingDecode($gd, $method);
+
+        $strategyContext = [
+            'strategy' => $method,
+            'found' => $result['found'],
+            'unreadable' => $result['unreadable'],
+        ];
+        if ($isEmbeddedImage && $this->currentImageIndex !== null) {
+            $strategyContext['image_index'] = $this->currentImageIndex;
+        }
+
+        NibScreeningMetrics::log('qr_strategy', $startedAt, $strategyContext);
+
+        return $result;
+    }
+
+    /**
+     * Jalankan Zxing pada satu GD image (tanpa instrumentasi).
      *
      * @return array{found: bool, content: string|null, unreadable: bool, method: string|null}
      */
-    private function decodeGdImage(\GdImage $gd, int $dpi, string $method): array
+    private function runZxingDecode(\GdImage $gd, string $method): array
     {
         try {
             $reader = new QrReader($gd, QrReader::SOURCE_TYPE_RESOURCE, false);
@@ -882,6 +1125,22 @@ class NibQrDecoderService
         $dst = imagecreatetruecolor($w, $h);
         imagecopy($dst, $src, 0, 0, 0, 0, $w, $h);
         @imagefilter($dst, IMG_FILTER_GRAYSCALE);
+
+        return $dst;
+    }
+
+    /**
+     * Buat salinan independen dari GD image sehingga salinan dapat dimodifikasi
+     * (mis. filter kontras/threshold) tanpa memengaruhi objek sumber grayscale
+     * dasar yang masih dibutuhkan strategi berikutnya.
+     */
+    private function copyGdImage(\GdImage $src): \GdImage
+    {
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $dst = imagecreatetruecolor($w, $h);
+        imagecopy($dst, $src, 0, 0, 0, 0, $w, $h);
+
         return $dst;
     }
 
@@ -942,7 +1201,7 @@ class NibQrDecoderService
      */
     private function createTempDir(): string
     {
-        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cafe_nib_qr_' . uniqid('', true);
+        $dir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'cafe_nib_qr_'.uniqid('', true);
 
         @mkdir($dir, 0700, true);
 
@@ -955,7 +1214,7 @@ class NibQrDecoderService
      */
     private function cleanupTempDir(?string $dir): void
     {
-        if (!$dir || !is_dir($dir)) {
+        if (! $dir || ! is_dir($dir)) {
             return;
         }
 
