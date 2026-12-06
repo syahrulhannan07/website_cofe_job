@@ -12,38 +12,6 @@ export default defineConfig({
         tailwindcss(),
         react(),
     ],
-    build: {
-        rollupOptions: {
-            output: {
-                manualChunks: (id) => {
-                    if (!id.includes("node_modules")) return undefined;
-
-                    if (id.includes("react") || id.includes("react-dom")) {
-                        return "vendor-react";
-                    }
-                    if (id.includes("react-router-dom")) {
-                        return "vendor-router";
-                    }
-                    if (
-                        id.includes("framer-motion") ||
-                        id.includes("lucide-react") ||
-                        id.includes("recharts")
-                    ) {
-                        return "vendor-ui";
-                    }
-                    if (
-                        id.includes("firebase") ||
-                        id.includes("jspdf") ||
-                        id.includes("leaflet") ||
-                        id.includes("pusher-js")
-                    ) {
-                        return "vendor-heavy";
-                    }
-                    return "vendor-base";
-                },
-            },
-        },
-    },
     server: {
         host: "0.0.0.0",
         port: 5173,
