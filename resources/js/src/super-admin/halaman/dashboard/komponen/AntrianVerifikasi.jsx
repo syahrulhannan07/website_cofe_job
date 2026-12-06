@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
-const AntrianVerifikasi = ({ dataAntrian, sedangMemuat }) => {
+const AntrianVerifikasi = React.memo(({ dataAntrian, sedangMemuat }) => {
     const navigasi = useNavigate();
 
-    const daftarAntrian = dataAntrian || [];
+    const daftarAntrian = useMemo(() => dataAntrian || [], [dataAntrian]);
 
     // Navigasi ke halaman Verifikasi (tab Tabel Perusahaan)
     const keHalamanVerifikasi = () => {
@@ -25,8 +25,8 @@ const AntrianVerifikasi = ({ dataAntrian, sedangMemuat }) => {
                             <span className="font-poppins text-[12px] text-[#4B2E2B]/50">Tidak ada antrian verifikasi</span>
                         </div>
                     ) : (
-                        daftarAntrian.map((item, idx) => (
-                            <div key={item.id || idx} className="item-antrian flex items-center gap-3 transition-all hover:translate-x-1 cursor-pointer">
+                        daftarAntrian.map((item) => (
+                            <div key={item.id} className="item-antrian flex items-center gap-3 transition-all hover:translate-x-1 cursor-pointer">
                                 <div className="avatar-antrian w-[40px] h-[40px] bg-[#D9D9D9] rounded-full flex items-center justify-center overflow-hidden flex-shrink-0">
                                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                         <path d="M12 12C14.21 12 16 10.21 16 8C16 5.79 14.21 4 12 4C9.79 4 8 5.79 8 8C8 10.21 9.79 12 12 12ZM12 14C9.33 14 4 15.33 4 18V20H20V18C20 15.33 14.67 14 12 14Z" fill="#A9A9A9"/>
@@ -55,6 +55,6 @@ const AntrianVerifikasi = ({ dataAntrian, sedangMemuat }) => {
             </div>
         </div>
     );
-};
+});
 
-export default AntrianVerifikasi;
+export default React.memo(AntrianVerifikasi);

@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 
 import ikonCafe from '../../../aset/dashboard/Icon cafe.svg';
 import ikonGrup from '../../../aset/dashboard/Icon grup.svg';
 import ikonCentang from '../../../aset/dashboard/Icon centang.svg';
 
-const KartuBento = ({ judul, nilai, ikon, varian = 'standar', labelTambahan = '' }) => {
+const KartuBento = React.memo(({ judul, nilai, ikon, varian = 'standar', labelTambahan = '' }) => {
     if (varian === 'gelap') {
         return (
             <div className="kartu-bento-gelap flex flex-col justify-between p-5 lg:p-6 bg-[#432C23] rounded-[16px] min-h-[160px] h-full shadow-sm">
@@ -58,7 +58,7 @@ const KartuBento = ({ judul, nilai, ikon, varian = 'standar', labelTambahan = ''
             </div>
         </div>
     );
-};
+});
 
 // Helper format angka: 1284 → "1,284"
 const formatAngka = (angka) => {
@@ -68,7 +68,7 @@ const formatAngka = (angka) => {
 
 const BentoGridMetrik = ({ statistik, sedangMemuat }) => {
     // Mapping data API ke konfigurasi kartu metrik
-    const metrik = [
+    const metrik = useMemo(() => [
         {
             judul: 'TOTAL KAFE TERDAFTAR',
             nilai: sedangMemuat ? '...' : formatAngka(statistik?.total_kafe_terdaftar),
@@ -94,17 +94,17 @@ const BentoGridMetrik = ({ statistik, sedangMemuat }) => {
             ikon: ikonCentang,
             varian: 'gelap'
         }
-    ];
+    ], [statistik, sedangMemuat]);
 
     return (
         <div className="grid-metrik-bento grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 w-full">
-            {metrik.map((m, index) => (
+            {metrik.map((m) => (
                 <motion.div
-                    key={index}
+                    key={m.judul}
                     className="h-full"
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.4, delay: index * 0.1 }}
+                    transition={{ duration: 0.4, delay: 0.1 }}
                 >
                     <KartuBento {...m} />
                 </motion.div>
@@ -113,4 +113,4 @@ const BentoGridMetrik = ({ statistik, sedangMemuat }) => {
     );
 };
 
-export default BentoGridMetrik;
+export default React.memo(BentoGridMetrik);

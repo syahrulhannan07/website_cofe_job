@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Services\Nib\NibDataExtractorService;
 use App\Services\Nib\NibDocumentStructureAnalyzerService;
+use App\Services\Nib\NibScreeningMetrics;
 use App\Services\Nib\NibScreeningResultService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use Tests\TestCase;
@@ -16,8 +18,8 @@ class NibScreeningResultTest extends TestCase
     use RefreshDatabase;
 
     private NibScreeningResultService $service;
-    private \Mockery\MockInterface $mockDataExtractor;
-    private \Mockery\MockInterface $mockStructureAnalyzer;
+    private \Mockery\MockInterface&NibDataExtractorService $mockDataExtractor;
+    private \Mockery\MockInterface&NibDocumentStructureAnalyzerService $mockStructureAnalyzer;
 
     private string $testNibId;
 
@@ -1240,5 +1242,113 @@ class NibScreeningResultTest extends TestCase
         $result = $service->generate($this->testNibId);
 
         $this->assertSame('BERHASIL', $result['status_proses']);
+    }
+
+    /**
+     * Test: Ekstraksi dijalankan sekali dan hasilnya dipakai ulang oleh analyzer.
+     */
+    public function test_generate_hanya_mengekstraksi_satu_kali(): void
+    {
+        // Bersihkan state statis agar asumsi konteks di bawah berlaku.
+        NibScreeningMetrics::end();
+        Log::spy();
+
+        $extraction = $this->contohHasilEkstraksiLengkap();
+
+        $this->mockDataExtractor->shouldReceive('extract')
+            ->once()
+            ->andReturnUsing(function () use ($extraction) {
+                $this->assertTrue(NibScreeningMetrics::isActive(), 'Konteks metrik harus aktif saat generate berjalan.');
+
+                return $extraction;
+            });
+
+        // Analyzer nyata memakai extractor yang sama: bila analyzer mengekstrak
+        // dokumen untuk kedua kalinya, ekspektasi `once()` di atas akan gagal.
+        $analyzer = new NibDocumentStructureAnalyzerService($this->mockDataExtractor);
+        $service = new NibScreeningResultService($this->mockDataExtractor, $analyzer);
+
+        $result = $service->generate($this->testNibId);
+
+        $this->assertEquals($this->testNibId, $result['id_nib']);
+        $this->assertSame(NibScreeningResultService::STATUS_PROSES_BERHASIL, $result['status_proses']);
+        $this->assertFalse(NibScreeningMetrics::isActive(), 'Konteks metrik harus ditutup setelah generate selesai.');
+
+        Log::shouldHaveReceived('info')->withArgs(function ($message, array $context): bool {
+            return $message === 'NIB screening duration'
+                && ($context['stage'] ?? null) === 'structural_analysis'
+                && ($context['extraction_source'] ?? null) === 'provided'
+                && ($context['id_nib'] ?? null) === $this->testNibId
+                && str_starts_with((string) ($context['run_id'] ?? ''), 'run_')
+                && array_key_exists('duration_ms', $context);
+        });
+    }
+
+    /**
+     * Helper: Contoh hasil ekstraksi lengkap yang lolos analisis tanpa temuan warning.
+     */
+    private function contohHasilEkstraksiLengkap(): array
+    {
+        $bukti = fn(string $nilai, string $label): array => [
+            [
+                'sumber' => 'teks',
+                'raw_value' => $nilai,
+                'normalized_value' => $nilai,
+                'halaman' => 1,
+                'bukti_teks' => $label . ': ' . $nilai,
+            ],
+        ];
+
+        return [
+            'status_ekstraksi' => 'BERHASIL',
+            'dokumen' => [
+                'id_nib' => $this->testNibId,
+                'total_halaman' => 1,
+                'sumber_teks' => 'pdf',
+            ],
+            'fields' => [
+                [
+                    'nama_field' => 'nomor_nib',
+                    'status' => 'FIELD_FOUND',
+                    'normalized_value' => '1234567890123',
+                    'validasi' => ['status' => 'VALID', 'reason' => null],
+                    'bukti' => $bukti('1234567890123', 'Nomor Induk Berusaha'),
+                    'nilai_alternatif' => [],
+                    'catatan' => null,
+                ],
+                [
+                    'nama_field' => 'nama_usaha',
+                    'status' => 'FIELD_FOUND',
+                    'normalized_value' => 'PT Kafe Contoh',
+                    'validasi' => ['status' => 'VALID', 'reason' => null],
+                    'bukti' => $bukti('PT Kafe Contoh', 'Nama Perusahaan'),
+                    'nilai_alternatif' => [],
+                    'catatan' => null,
+                ],
+                [
+                    'nama_field' => 'alamat_lengkap',
+                    'status' => 'FIELD_FOUND',
+                    'normalized_value' => 'Jl. Contoh No. 1, Indramayu',
+                    'validasi' => ['status' => 'VALID', 'reason' => null],
+                    'bukti' => $bukti('Jl. Contoh No. 1, Indramayu', 'Alamat'),
+                    'nilai_alternatif' => [],
+                    'catatan' => null,
+                ],
+            ],
+            'qr' => [
+                'ditemukan' => false,
+                'konten' => null,
+                'jenis' => null,
+                'url_validasi' => null,
+            ],
+            'perbandingan' => [
+                'field_dibandingkan' => ['nomor_nib', 'nama_usaha', 'alamat_lengkap'],
+                'indikator_kemiripan' => null,
+                'ketidaksesuaian' => [],
+                'field_tidak_dapat_dibandingkan' => [],
+            ],
+            'perlu_review_manual' => false,
+            'alasan_review' => null,
+        ];
     }
 }

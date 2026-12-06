@@ -57,7 +57,10 @@ class NibDocumentStructureAnalyzerService
      *
      * @param  string  $id_nib  Primary key record NIB
      * @param  ProfilPerusahaan|null  $profilPerusahaan  Profil perusahaan untuk perbandingan (opsional)
-     * @param  array|null  $extractionResult  Hasil ekstraksi yang sudah dihitung (opsional, menghindari ekstraksi ulang)
+     * @param  array|null  $extractionResult  Hasil NibDataExtractorService::extract() yang sudah
+     *                                        dihitung pemanggil. Bila disediakan, ekstraksi tidak
+     *                                        dijalankan ulang. Bila null, ekstraksi dijalankan di sini
+     *                                        (kompatibel dengan pemanggil lama).
      * @return array{
      *     status_analisis: string,
      *     karakteristik_dokumen: array,
@@ -68,8 +71,11 @@ class NibDocumentStructureAnalyzerService
      *     alasan_review: string|null
      * }
      */
-    public function analyze(string $id_nib, ?ProfilPerusahaan $profilPerusahaan = null, ?array $extractionResult = null): array
-    {
+    public function analyze(
+        string $id_nib,
+        ?ProfilPerusahaan $profilPerusahaan = null,
+        ?array $extractionResult = null
+    ): array {
         $nib = Nib::where('id_nib', $id_nib)->first();
 
         if (!$nib) {
@@ -90,11 +96,16 @@ class NibDocumentStructureAnalyzerService
             );
         }
 
-        // Gunakan hasil ekstraksi yang sudah dihitung bila tersedia,
-        // jika tidak, jalankan ekstraksi data melalui NibDataExtractorService.
-        if ($extractionResult === null) {
+        $startedAt = NibScreeningMetrics::start();
+
+        // Jalankan ekstraksi data melalui NibDataExtractorService hanya bila
+        // pemanggil belum menyediakan hasil ekstraksi (mencegah ekstraksi ganda).
+        if ($extractionResult !== null) {
+            $extractionSource = 'provided';
+        } else {
             $extractor = $this->dataExtractor ?? new NibDataExtractorService();
             $extractionResult = $extractor->extract($id_nib, $profilPerusahaan);
+            $extractionSource = 'computed';
         }
 
         // Analisis karakteristik dokumen
@@ -131,6 +142,11 @@ class NibDocumentStructureAnalyzerService
         );
 
         $garuda = $this->analisisGaruda($extractionResult);
+
+        NibScreeningMetrics::log('structural_analysis', $startedAt, [
+            'id_nib' => $id_nib,
+            'extraction_source' => $extractionSource,
+        ]);
 
         return [
             'status_analisis' => $statusAnalisis,

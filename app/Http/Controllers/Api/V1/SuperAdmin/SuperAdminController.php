@@ -12,6 +12,7 @@ use App\Repositories\V1\SuperAdmin\PerusahaanRepository;
 use App\Services\NotifikasiService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 
 class SuperAdminController extends Controller
@@ -157,39 +158,60 @@ class SuperAdminController extends Controller
 
     public function dashboard()
     {
-        $totalKafeTerdaftar = ProfilPerusahaan::count();
-        $totalPelamar = ProfilPelamar::count();
-        $kafeAktif = ProfilPerusahaan::where('status_verifikasi', 'Diterima')->count();
-        $kafePending = ProfilPerusahaan::where('status_verifikasi', 'Pending')->count();
+        // Cache statistik dengan TTL 60 detik
+        $statistik = Cache::remember('superadmin_dashboard_statistik', 60, function () {
+            $stats = ProfilPerusahaan::selectRaw('
+                COUNT(*) as total_kafe_terdaftar,
+                SUM(CASE WHEN status_verifikasi = "Diterima" THEN 1 ELSE 0 END) as kafe_aktif,
+                SUM(CASE WHEN status_verifikasi = "Pending" THEN 1 ELSE 0 END) as kafe_pending
+            ')->first();
 
-        // Tren pertumbuhan 30 hari terakhir — hitung pendaftar per hari
-        $awalRentang = now()->subDays(29)->startOfDay();
-        $trenPerusahaan = ProfilPerusahaan::where('created_at', '>=', $awalRentang)
-            ->selectRaw('DATE(created_at) as tanggal, COUNT(*) as jumlah')
-            ->groupBy('tanggal')
-            ->orderBy('tanggal')
-            ->get()
-            ->keyBy('tanggal');
-
-        $trenPelamar = ProfilPelamar::where('created_at', '>=', $awalRentang)
-            ->selectRaw('DATE(created_at) as tanggal, COUNT(*) as jumlah')
-            ->groupBy('tanggal')
-            ->orderBy('tanggal')
-            ->get()
-            ->keyBy('tanggal');
-
-        $dataTren = [];
-        for ($i = 0; $i < 30; $i++) {
-            $tgl = now()->subDays(29 - $i)->format('Y-m-d');
-            $dataTren[] = [
-                'tanggal'    => $tgl,
-                'perusahaan' => $trenPerusahaan->has($tgl) ? (int) $trenPerusahaan[$tgl]->jumlah : 0,
-                'pelamar'    => $trenPelamar->has($tgl) ? (int) $trenPelamar[$tgl]->jumlah : 0,
+            return [
+                'total_kafe_terdaftar' => (int) $stats->total_kafe_terdaftar,
+                'total_pelamar'        => (int) ProfilPelamar::count(),
+                'kafe_aktif'           => (int) $stats->kafe_aktif,
+                'kafe_pending'         => (int) $stats->kafe_pending,
             ];
-        }
+        });
+
+        $totalKafeTerdaftar = $statistik['total_kafe_terdaftar'];
+        $totalPelamar = $statistik['total_pelamar'];
+        $kafeAktif = $statistik['kafe_aktif'];
+        $kafePending = $statistik['kafe_pending'];
+
+        // Cache tren pertumbuhan 30 hari dengan TTL 60 detik
+        $dataTren = Cache::remember('superadmin_dashboard_tren', 60, function () {
+            $awalRentang = now()->subDays(29)->startOfDay();
+            $trenPerusahaan = ProfilPerusahaan::where('created_at', '>=', $awalRentang)
+                ->selectRaw('DATE(created_at) as tanggal, COUNT(*) as jumlah')
+                ->groupBy('tanggal')
+                ->orderBy('tanggal')
+                ->get()
+                ->keyBy('tanggal');
+
+            $trenPelamar = ProfilPelamar::where('created_at', '>=', $awalRentang)
+                ->selectRaw('DATE(created_at) as tanggal, COUNT(*) as jumlah')
+                ->groupBy('tanggal')
+                ->orderBy('tanggal')
+                ->get()
+                ->keyBy('tanggal');
+
+            $dataTren = [];
+            for ($i = 0; $i < 30; $i++) {
+                $tgl = now()->subDays(29 - $i)->format('Y-m-d');
+                $dataTren[] = [
+                    'tanggal'    => $tgl,
+                    'perusahaan' => $trenPerusahaan->has($tgl) ? (int) $trenPerusahaan[$tgl]->jumlah : 0,
+                    'pelamar'    => $trenPelamar->has($tgl) ? (int) $trenPelamar[$tgl]->jumlah : 0,
+                ];
+            }
+
+            return $dataTren;
+        });
 
         // 15 pendaftar terbaru (gabungan pelamar + perusahaan)
         $pelamarTerbaru = \App\Models\Pengguna::where('peran', 'Pelamar')
+            ->select('id_pengguna', 'nama_pengguna', 'status_akun', 'created_at')
             ->orderByDesc('created_at')
             ->limit(15)
             ->get()
@@ -201,7 +223,8 @@ class SuperAdminController extends Controller
             ]);
 
         $perusahaanTerbaru = \App\Models\Pengguna::where('peran', 'Admin_Perusahaan')
-            ->with('profilPerusahaan')
+            ->select('id_pengguna', 'nama_pengguna', 'status_akun', 'created_at')
+            ->with(['profilPerusahaan' => fn ($q) => $q->select('id_perusahaan', 'id_pengguna', 'nama_perusahaan', 'status_verifikasi')])
             ->orderByDesc('created_at')
             ->limit(15)
             ->get()

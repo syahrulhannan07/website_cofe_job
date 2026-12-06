@@ -43,6 +43,10 @@ class NibScreeningResultService
     /**
      * Hasilkan ringkasan hasil screening NIB.
      *
+     * Ekstraksi data dijalankan sekali di sini, lalu hasilnya diteruskan ke
+     * NibDocumentStructureAnalyzerService::analyze() agar analisis struktur
+     * tidak mengekstrak dokumen untuk kedua kalinya.
+     *
      * @param  string  $id_nib  Primary key record NIB
      * @param  ProfilPerusahaan|null  $profilPerusahaan  Profil perusahaan untuk perbandingan (opsional)
      * @return array{
@@ -61,6 +65,28 @@ class NibScreeningResultService
      */
     public function generate(string $id_nib, ?ProfilPerusahaan $profilPerusahaan = null): array
     {
+        // Job sudah membuka konteks run (id_nib + run_id); bila tidak (pemanggil
+        // langsung), buka konteks sendiri dan tutup kembali setelah selesai.
+        $ownsMetricsContext = !NibScreeningMetrics::isActive();
+
+        if ($ownsMetricsContext) {
+            NibScreeningMetrics::begin($id_nib, uniqid('run_', true));
+        }
+
+        try {
+            return $this->generateResult($id_nib, $profilPerusahaan);
+        } finally {
+            if ($ownsMetricsContext) {
+                NibScreeningMetrics::end();
+            }
+        }
+    }
+
+    /**
+     * Jalankan pipeline screening: ekstraksi sekali → analisis struktur → gabung.
+     */
+    private function generateResult(string $id_nib, ?ProfilPerusahaan $profilPerusahaan): array
+    {
         $nib = Nib::where('id_nib', $id_nib)->first();
 
         if (!$nib) {
@@ -74,7 +100,8 @@ class NibScreeningResultService
         $extractor = $this->dataExtractor ?? new NibDataExtractorService();
         $extractionResult = $extractor->extract($id_nib, $profilPerusahaan);
 
-        // Langkah 2: Jalankan analisis struktur (gunakan hasil ekstraksi yang sudah ada)
+        // Langkah 2: Jalankan analisis struktur memakai hasil ekstraksi yang sama
+        // (tanpa ekstraksi ulang di dalam analyzer).
         $analyzer = $this->structureAnalyzer ?? new NibDocumentStructureAnalyzerService($extractor);
         $analysisResult = $analyzer->analyze($id_nib, $profilPerusahaan, $extractionResult);
 

@@ -1,38 +1,41 @@
+import React from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import TataLetakUtama from '../tata-letak/TataLetakUtama';
 import TataLetakFooterSahaja from '../tata-letak/TataLetakFooterSahaja';
 import TataLetakAdmin from '../admin-perusahaan/tata-letak/TataLetakAdmin';
 import TataLetakSuperAdmin from '../super-admin/tata-letak/TataLetakSuperAdmin';
-import Beranda from '../halaman/beranda';
-import Lowongan from '../halaman/lowongan';
-import Perusahaan from '../halaman/perusahaan';
-import DetailPerusahaan from '../halaman/perusahaan/DetailPerusahaan';
-import DetailLowongan from '../halaman/lowongan/komponen/DetailLowongan';
-import Profil from '../halaman/profil';
-import StatusLamaran from '../halaman/status_lamaran';
-import DetailStatusLamaran from '../halaman/status_lamaran/DetailStatusLamaran';
-import Masuk from '../halaman/autentikasi/Masuk';
-import Daftar from '../halaman/autentikasi/Daftar';
-import AturUlangSandi from '../halaman/autentikasi/AturUlangSandi';
-import Melamar from '../halaman/melamar';
-import HalamanBantuanAi from '../halaman/bantuan-ai';
 import HalamanErrorKopi from '../komponen/umum/HalamanErrorKopi';
 
-// Fitur Admin Perusahaan
-import DashboardAdmin from '../admin-perusahaan/halaman/dashboard';
-import ProfilAdmin    from '../admin-perusahaan/halaman/profil';
-import PelamarAdmin   from '../admin-perusahaan/halaman/pelamar';
-import LowonganAdmin  from '../admin-perusahaan/halaman/lowongan';
-import TambahLowongan  from '../admin-perusahaan/halaman/lowongan/TambahLowongan';
-import WawancaraAdmin from '../admin-perusahaan/halaman/wawancara';
+// Halaman publik — lazy loading untuk code splitting
+const Beranda = React.lazy(() => import('../halaman/beranda'));
+const Lowongan = React.lazy(() => import('../halaman/lowongan'));
+const Perusahaan = React.lazy(() => import('../halaman/perusahaan'));
+const DetailPerusahaan = React.lazy(() => import('../halaman/perusahaan/DetailPerusahaan'));
+const DetailLowongan = React.lazy(() => import('../halaman/lowongan/komponen/DetailLowongan'));
+const Profil = React.lazy(() => import('../halaman/profil'));
+const StatusLamaran = React.lazy(() => import('../halaman/status_lamaran'));
+const DetailStatusLamaran = React.lazy(() => import('../halaman/status_lamaran/DetailStatusLamaran'));
+const Masuk = React.lazy(() => import('../halaman/autentikasi/Masuk'));
+const Daftar = React.lazy(() => import('../halaman/autentikasi/Daftar'));
+const AturUlangSandi = React.lazy(() => import('../halaman/autentikasi/AturUlangSandi'));
+const Melamar = React.lazy(() => import('../halaman/melamar'));
+const HalamanBantuanAi = React.lazy(() => import('../halaman/bantuan-ai'));
 
-import DashboardSuperAdmin from '../super-admin/halaman/dashboard';
-import LoginSuperAdmin    from '../super-admin/halaman/masuk';
-import VerifikasiSuperAdmin from '../super-admin/halaman/verifikasi';
-import DetailVerifikasiSuperAdmin from '../super-admin/halaman/verifikasi/DetailVerifikasi';
-import KelolaAkunSuperAdmin from '../super-admin/halaman/kelola-akun';
-import HalamanDetailLowonganSuperAdmin from '../super-admin/halaman/kelola-akun/HalamanDetailLowonganSuperAdmin';
+// Fitur Admin Perusahaan — lazy loading
+const DashboardAdmin = React.lazy(() => import('../admin-perusahaan/halaman/dashboard'));
+const ProfilAdmin = React.lazy(() => import('../admin-perusahaan/halaman/profil'));
+const PelamarAdmin = React.lazy(() => import('../admin-perusahaan/halaman/pelamar'));
+const LowonganAdmin = React.lazy(() => import('../admin-perusahaan/halaman/lowongan'));
+const TambahLowongan = React.lazy(() => import('../admin-perusahaan/halaman/lowongan/TambahLowongan'));
+const WawancaraAdmin = React.lazy(() => import('../admin-perusahaan/halaman/wawancara'));
 
+// Fitur Super Admin — lazy loading
+const DashboardSuperAdmin = React.lazy(() => import('../super-admin/halaman/dashboard'));
+const LoginSuperAdmin = React.lazy(() => import('../super-admin/halaman/masuk'));
+const VerifikasiSuperAdmin = React.lazy(() => import('../super-admin/halaman/verifikasi'));
+const DetailVerifikasiSuperAdmin = React.lazy(() => import('../super-admin/halaman/verifikasi/DetailVerifikasi'));
+const KelolaAkunSuperAdmin = React.lazy(() => import('../super-admin/halaman/kelola-akun'));
+const HalamanDetailLowonganSuperAdmin = React.lazy(() => import('../super-admin/halaman/kelola-akun/HalamanDetailLowonganSuperAdmin'));
 
 const elemenGalat = (
     <HalamanErrorKopi

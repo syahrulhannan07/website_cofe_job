@@ -8,7 +8,7 @@ const formatTanggalSingkat = (tglStr) => {
     return `${d.getDate()} ${bulan[d.getMonth()]}`;
 };
 
-const GrafikAnalitik = ({ dataTren, sedangMemuat }) => {
+const GrafikAnalitik = React.memo(({ dataTren, sedangMemuat }) => {
     // Sampling: tampilkan ~7 titik data agar label sumbu X tidak bertumpuk
     const dataDiproses = React.useMemo(() => {
         if (!dataTren || dataTren.length === 0) return [];
@@ -104,6 +104,6 @@ const GrafikAnalitik = ({ dataTren, sedangMemuat }) => {
             </div>
         </div>
     );
-};
+});
 
-export default GrafikAnalitik;
+export default React.memo(GrafikAnalitik);

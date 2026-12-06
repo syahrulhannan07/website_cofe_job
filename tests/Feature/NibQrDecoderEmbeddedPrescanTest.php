@@ -98,7 +98,7 @@ class NibQrDecoderEmbeddedPrescanTest extends TestCase
         $this->fakeDir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'fake_pdfimages_'.uniqid('', true);
         mkdir($this->fakeDir, 0777, true);
 
-        $script = <<<'PHP'
+        $script = '#!'.PHP_BINARY."\n". <<<'PHP'
 <?php
 $spec = SPEC_PLACEHOLDER;
 $args = $_SERVER['argv'] ?? [];

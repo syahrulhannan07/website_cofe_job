@@ -903,6 +903,30 @@ class NibDocumentStructureAnalyzerTest extends TestCase
     }
 
     /**
+     * Test: Hasil ekstraksi yang disediakan dipakai ulang tanpa ekstraksi kedua.
+     */
+    public function test_hasil_ekstraksi_yang_disediakan_tanpa_ekstraksi_ulang(): void
+    {
+        $extraction = $this->contohHasilEkstraksiLengkap();
+
+        // Jalur "provided": extractor tidak boleh dipanggil sama sekali.
+        $this->mockDataExtractor->shouldReceive('extract')->never();
+        $resultProvided = $this->analyzer->analyze($this->testNibId, null, $extraction);
+
+        // Jalur "computed": analyzer mengekstrak sendiri sebagai pembanding.
+        $computedExtractor = Mockery::mock(NibDataExtractorService::class);
+        $computedExtractor->shouldReceive('extract')->once()->andReturn($extraction);
+        $analyzerComputed = new NibDocumentStructureAnalyzerService($computedExtractor);
+
+        $resultComputed = $analyzerComputed->analyze($this->testNibId);
+
+        $this->assertSame($resultComputed, $resultProvided);
+        $this->assertSame(NibDocumentStructureAnalyzerService::STATUS_ANALISIS_LENGKAP, $resultProvided['status_analisis']);
+        $this->assertEquals($this->testNibId, $resultProvided['karakteristik_dokumen']['id_nib']);
+        $this->assertContains('INFORMASI_LENGKAP', $resultProvided['indikator_struktur']);
+    }
+
+    /**
      * Helper: Cari temuan berdasarkan jenis.
      */
     private function findTemuan(array $temuan, string $jenis): ?array
@@ -914,5 +938,73 @@ class NibDocumentStructureAnalyzerTest extends TestCase
         }
 
         return null;
+    }
+
+    /**
+     * Helper: Contoh hasil ekstraksi lengkap untuk pembanding jalur provided/computed.
+     */
+    private function contohHasilEkstraksiLengkap(): array
+    {
+        $bukti = fn(string $nilai, string $label): array => [
+            [
+                'sumber' => 'teks',
+                'raw_value' => $nilai,
+                'normalized_value' => $nilai,
+                'halaman' => 1,
+                'bukti_teks' => $label . ': ' . $nilai,
+            ],
+        ];
+
+        return [
+            'status_ekstraksi' => 'BERHASIL',
+            'dokumen' => [
+                'id_nib' => $this->testNibId,
+                'total_halaman' => 1,
+                'sumber_teks' => 'pdf',
+            ],
+            'fields' => [
+                [
+                    'nama_field' => 'nomor_nib',
+                    'status' => 'FIELD_FOUND',
+                    'normalized_value' => '1234567890123',
+                    'validasi' => ['status' => 'VALID', 'reason' => null],
+                    'bukti' => $bukti('1234567890123', 'Nomor Induk Berusaha'),
+                    'nilai_alternatif' => [],
+                    'catatan' => null,
+                ],
+                [
+                    'nama_field' => 'nama_usaha',
+                    'status' => 'FIELD_FOUND',
+                    'normalized_value' => 'PT Kafe Contoh',
+                    'validasi' => ['status' => 'VALID', 'reason' => null],
+                    'bukti' => $bukti('PT Kafe Contoh', 'Nama Perusahaan'),
+                    'nilai_alternatif' => [],
+                    'catatan' => null,
+                ],
+                [
+                    'nama_field' => 'alamat_lengkap',
+                    'status' => 'FIELD_FOUND',
+                    'normalized_value' => 'Jl. Contoh No. 1, Indramayu',
+                    'validasi' => ['status' => 'VALID', 'reason' => null],
+                    'bukti' => $bukti('Jl. Contoh No. 1, Indramayu', 'Alamat'),
+                    'nilai_alternatif' => [],
+                    'catatan' => null,
+                ],
+            ],
+            'qr' => [
+                'ditemukan' => false,
+                'konten' => null,
+                'jenis' => null,
+                'url_validasi' => null,
+            ],
+            'perbandingan' => [
+                'field_dibandingkan' => ['nomor_nib', 'nama_usaha', 'alamat_lengkap'],
+                'indikator_kemiripan' => null,
+                'ketidaksesuaian' => [],
+                'field_tidak_dapat_dibandingkan' => [],
+            ],
+            'perlu_review_manual' => false,
+            'alasan_review' => null,
+        ];
     }
 }

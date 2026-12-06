@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Nib;
+use App\Services\Nib\NibScreeningMetrics;
 use App\Services\Nib\NibScreeningResultService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -50,8 +51,38 @@ class ProcessNibScreeningJob implements ShouldQueue
      */
     public function handle(NibScreeningResultService $screeningService): void
     {
+        $startedAt = NibScreeningMetrics::start();
         $runId = uniqid('run_', true);
 
+        NibScreeningMetrics::begin($this->id_nib, $runId);
+
+        $statusProses = null;
+
+        try {
+            $statusProses = $this->runScreening($screeningService, $runId);
+        } finally {
+            try {
+                // Ditulis selagi konteks masih terbuka, sehingga run_id ikut
+                // tercatat; gagal sekalipun (exception) total tetap terukur.
+                NibScreeningMetrics::log('screening_total', $startedAt, [
+                    'id_nib' => $this->id_nib,
+                    'status_proses' => $statusProses,
+                ]);
+            } finally {
+                NibScreeningMetrics::end();
+            }
+        }
+    }
+
+    /**
+     * Jalankan siklus screening dengan konteks metrik (id_nib + run_id) aktif,
+     * sehingga seluruh tahap dapat mencatat durasi secara konsisten.
+     *
+     * @return string|null Status proses akhir bila diketahui; null bila tidak
+     *                     (record tidak ditemukan atau terjadi exception).
+     */
+    private function runScreening(NibScreeningResultService $screeningService, string $runId): ?string
+    {
         $nib = Nib::where('id_nib', $this->id_nib)->first();
 
         if (!$nib) {
@@ -60,7 +91,7 @@ class ProcessNibScreeningJob implements ShouldQueue
                 'run_id' => $runId,
             ]);
 
-            return;
+            return null;
         }
 
         Log::info('Screening NIB dimulai.', [
@@ -88,7 +119,7 @@ class ProcessNibScreeningJob implements ShouldQueue
                 'status_proses' => $result['status_proses'],
             ]);
 
-            return;
+            return $result['status_proses'];
         }
 
         $this->saveSuccessfulResult($nib, $result);
@@ -100,6 +131,8 @@ class ProcessNibScreeningJob implements ShouldQueue
             'status_proses' => $result['status_proses'],
             'status_screening' => $nib->fresh()->status_screening?->value,
         ]);
+
+        return $result['status_proses'];
     }
 
     /**
@@ -115,11 +148,18 @@ class ProcessNibScreeningJob implements ShouldQueue
     {
         $statusScreening = $this->mapHasilKeStatusScreening($result);
 
+        $startedAt = NibScreeningMetrics::start();
+
         $nib->update([
             'hasil_screening' => json_encode($result, JSON_UNESCAPED_UNICODE),
             'status_proses_screening' => 'Selesai',
             'status_screening' => $statusScreening,
             'diperiksa_pada' => Carbon::now(),
+        ]);
+
+        NibScreeningMetrics::log('db_save', $startedAt, [
+            'id_nib' => $this->id_nib,
+            'status_screening' => $statusScreening,
         ]);
 
         Log::info('Screening NIB berhasil disimpan.', [

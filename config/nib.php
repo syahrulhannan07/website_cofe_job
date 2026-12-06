@@ -41,7 +41,7 @@ return [
 
     // Anggaran waktu (detik) per halaman/gambar untuk seluruh strategi decode
     // QR. 0 = tanpa batas.
-    'qr_page_time_budget' => (int) env('NIB_QR_PAGE_TIME_BUDGET', 120),
+    'qr_page_time_budget' => (int) env('NIB_QR_PAGE_TIME_BUDGET', 60),
 
     // Batas jumlah gambar tertanam (embedded) yang dicoba saat pra-pindai PDF.
     'qr_embedded_max_images' => (int) env('NIB_QR_EMBEDDED_MAX_IMAGES', 10),

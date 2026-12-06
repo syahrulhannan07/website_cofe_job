@@ -7,6 +7,7 @@ use App\Jobs\ProcessNibScreeningJob;
 use App\Models\Nib;
 use App\Models\Pengguna;
 use App\Models\ProfilPerusahaan;
+use App\Services\Nib\NibScreeningMetrics;
 use App\Services\Nib\NibScreeningResultService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -228,6 +229,44 @@ class ProcessNibScreeningJobTest extends TestCase
             ->once()
             ->with($idNib, Mockery::type(ProfilPerusahaan::class))
             ->andThrow(new \Exception('Kesalahan teknis'));
+    }
+
+    /**
+     * Ambil konteks log durasi `screening_total` yang dikeluarkan job.
+     */
+    private function captureScreeningTotalLog(): ?array
+    {
+        $captured = null;
+
+        Log::shouldHaveReceived('info')->withArgs(function ($message, array $context = []) use (&$captured): bool {
+            if ($message !== 'NIB screening duration' || ($context['stage'] ?? null) !== 'screening_total') {
+                return false;
+            }
+
+            $captured = $context;
+
+            return true;
+        });
+
+        return $captured;
+    }
+
+    /**
+     * Validasi isi log total: konteks run benar dan tanpa data sensitif.
+     */
+    private function assertScreeningTotalLog(array $log, ?string $expectedStatus): void
+    {
+        $this->assertSame($this->nibId, $log['id_nib']);
+        $this->assertStringStartsWith('run_', (string) $log['run_id']);
+        $this->assertSame($expectedStatus, $log['status_proses']);
+        $this->assertIsNumeric($log['duration_ms']);
+        $this->assertGreaterThanOrEqual(0, $log['duration_ms']);
+
+        $sensitiveKeys = ['dokumen', 'hasil_screening', 'konten', 'nik', 'alamat', 'bukti_teks', 'raw_value', 'decoded_content'];
+
+        foreach ($sensitiveKeys as $key) {
+            $this->assertArrayNotHasKey($key, $log, 'Log screening_total tidak boleh memuat "' . $key . '".');
+        }
     }
 
     /**
@@ -635,5 +674,146 @@ class ProcessNibScreeningJobTest extends TestCase
         $job->handle($this->mockScreeningService);
 
         $this->assertTrue(true);
+    }
+
+    /**
+     * Test: Job membuka konteks metrik sehingga log durasi membawa run_id.
+     */
+    public function test_log_durasi_db_save_memakai_konteks_job(): void
+    {
+        // Bersihkan state statis agar konteks berasal dari job yang diuji.
+        NibScreeningMetrics::end();
+        Log::spy();
+
+        $this->createNibRecord();
+        $this->mockSuccessfulGenerate($this->nibId);
+
+        $job = new ProcessNibScreeningJob($this->nibId);
+        $job->handle($this->mockScreeningService);
+
+        $this->assertFalse(NibScreeningMetrics::isActive(), 'Konteks metrik harus ditutup setelah job selesai.');
+
+        Log::shouldHaveReceived('info')->withArgs(function ($message, array $context): bool {
+            return $message === 'NIB screening duration'
+                && ($context['stage'] ?? null) === 'db_save'
+                && ($context['id_nib'] ?? null) === $this->nibId
+                && str_starts_with((string) ($context['run_id'] ?? ''), 'run_')
+                && array_key_exists('duration_ms', $context)
+                && !array_key_exists('dokumen', $context)
+                && !array_key_exists('hasil_screening', $context);
+        });
+    }
+
+    /**
+     * Test: screening_total tercatat ketika job berhasil, dengan run_id yang
+     * sama seperti log awal siklus.
+     */
+    public function test_screening_total_tercatat_ketika_job_berhasil(): void
+    {
+        NibScreeningMetrics::end();
+        Log::spy();
+
+        $this->createNibRecord();
+        $this->mockSuccessfulGenerate($this->nibId);
+
+        $job = new ProcessNibScreeningJob($this->nibId);
+        $job->handle($this->mockScreeningService);
+
+        $this->assertFalse(NibScreeningMetrics::isActive(), 'Konteks metrik harus ditutup setelah job selesai.');
+
+        $log = $this->captureScreeningTotalLog();
+
+        $this->assertIsArray($log, 'Log screening_total harus dikeluarkan pada job berhasil.');
+        $this->assertScreeningTotalLog($log, NibScreeningResultService::STATUS_PROSES_BERHASIL);
+
+        $runIdAwal = null;
+
+        Log::shouldHaveReceived('info')->withArgs(function ($message, array $context = []) use (&$runIdAwal): bool {
+            if ($message !== 'Screening NIB dimulai.') {
+                return false;
+            }
+
+            $runIdAwal = $context['run_id'] ?? null;
+
+            return true;
+        });
+
+        $this->assertNotNull($runIdAwal, 'Log awal siklus harus memuat run_id.');
+        $this->assertSame($runIdAwal, $log['run_id'], 'run_id log total harus sama dengan run_id siklus.');
+    }
+
+    /**
+     * Test: screening_total tercatat ketika screening menghasilkan peringatan.
+     */
+    public function test_screening_total_tercatat_ketika_hasil_peringatan(): void
+    {
+        NibScreeningMetrics::end();
+        Log::spy();
+
+        $this->createNibRecord();
+        $this->mockWarningGenerate($this->nibId);
+
+        $job = new ProcessNibScreeningJob($this->nibId);
+        $job->handle($this->mockScreeningService);
+
+        $this->assertFalse(NibScreeningMetrics::isActive(), 'Konteks metrik harus ditutup setelah job selesai.');
+
+        $log = $this->captureScreeningTotalLog();
+
+        $this->assertIsArray($log, 'Log screening_total harus dikeluarkan pada hasil peringatan.');
+        $this->assertScreeningTotalLog($log, NibScreeningResultService::STATUS_PROSES_BERHASIL_DENGAN_PERINGATAN);
+    }
+
+    /**
+     * Test: screening_total tercatat ketika hasil screening gagal disimpan.
+     */
+    public function test_screening_total_tercatat_ketika_screening_gagal(): void
+    {
+        NibScreeningMetrics::end();
+        Log::spy();
+
+        $this->createNibRecord();
+        $this->mockFailedGenerate($this->nibId);
+
+        $job = new ProcessNibScreeningJob($this->nibId);
+        $job->handle($this->mockScreeningService);
+
+        $this->assertFalse(NibScreeningMetrics::isActive(), 'Konteks metrik harus ditutup setelah job selesai.');
+
+        $log = $this->captureScreeningTotalLog();
+
+        $this->assertIsArray($log, 'Log screening_total harus dikeluarkan pada hasil gagal.');
+        $this->assertScreeningTotalLog($log, NibScreeningResultService::STATUS_PROSES_GAGAL);
+    }
+
+    /**
+     * Test: screening_total tetap tercatat ketika proses melempar exception.
+     */
+    public function test_screening_total_tercatat_ketika_proses_melempar_exception(): void
+    {
+        NibScreeningMetrics::end();
+        Log::spy();
+
+        $this->createNibRecord();
+        $this->mockGenerateThrowException($this->nibId);
+
+        $job = new ProcessNibScreeningJob($this->nibId);
+
+        $thrown = null;
+
+        try {
+            $job->handle($this->mockScreeningService);
+        } catch (\Exception $e) {
+            $thrown = $e;
+        }
+
+        $this->assertNotNull($thrown, 'Exception harus diteruskan oleh handle().');
+        $this->assertSame('Kesalahan teknis', $thrown->getMessage());
+        $this->assertFalse(NibScreeningMetrics::isActive(), 'Konteks metrik harus ditutup setelah exception.');
+
+        $log = $this->captureScreeningTotalLog();
+
+        $this->assertIsArray($log, 'Log screening_total harus dikeluarkan meski terjadi exception.');
+        $this->assertScreeningTotalLog($log, null);
     }
 }

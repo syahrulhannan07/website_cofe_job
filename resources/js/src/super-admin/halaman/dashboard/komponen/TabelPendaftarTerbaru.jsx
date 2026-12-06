@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 
 const BARIS_PER_HALAMAN = 5;
 
@@ -27,15 +27,14 @@ const formatTanggal = (tglStr) => {
     return `${d.getDate()} ${bulan[d.getMonth()]} ${d.getFullYear()}`;
 };
 
-const TabelPendaftarTerbaru = ({ dataPendaftar, sedangMemuat }) => {
+const TabelPendaftarTerbaru = React.memo(({ dataPendaftar, sedangMemuat }) => {
     const [halamanAktif, setHalamanAktif] = useState(1);
 
-    const daftarData = dataPendaftar || [];
-    const totalHalaman = Math.max(1, Math.ceil(daftarData.length / BARIS_PER_HALAMAN));
+    const daftarData = useMemo(() => dataPendaftar || [], [dataPendaftar]);
+    const totalHalaman = useMemo(() => Math.max(1, Math.ceil(daftarData.length / BARIS_PER_HALAMAN)), [daftarData.length]);
 
-    // Hitung data yang tampil sesuai halaman aktif
     const indeksAwal = (halamanAktif - 1) * BARIS_PER_HALAMAN;
-    const dataHalaman = daftarData.slice(indeksAwal, indeksAwal + BARIS_PER_HALAMAN);
+    const dataHalaman = useMemo(() => daftarData.slice(indeksAwal, indeksAwal + BARIS_PER_HALAMAN), [daftarData, indeksAwal]);
 
     const keHalamanSebelum = () => {
         setHalamanAktif((prev) => Math.max(1, prev - 1));
@@ -71,8 +70,8 @@ const TabelPendaftarTerbaru = ({ dataPendaftar, sedangMemuat }) => {
                                 </td>
                             </tr>
                         ) : (
-                            dataHalaman.map((row, idx) => (
-                                <tr key={idx} className="baris-pendaftar border-b border-white/20 last:border-b-0 hover:bg-[#DBC6B1] transition-colors">
+                            dataHalaman.map((row) => (
+                                <tr key={`${row.nama}-${row.tanggal_daftar}`} className="baris-pendaftar border-b border-white/20 last:border-b-0 hover:bg-[#DBC6B1] transition-colors">
                                     <td className="py-1.5 px-6 font-medium truncate">{row.nama}</td>
                                     <td className="py-1.5 px-6 truncate">{row.role}</td>
                                     <td className="py-1.5 px-6 truncate">{formatTanggal(row.tanggal_daftar)}</td>
@@ -111,6 +110,6 @@ const TabelPendaftarTerbaru = ({ dataPendaftar, sedangMemuat }) => {
             </div>
         </div>
     );
-};
+});
 
-export default TabelPendaftarTerbaru;
+export default React.memo(TabelPendaftarTerbaru);

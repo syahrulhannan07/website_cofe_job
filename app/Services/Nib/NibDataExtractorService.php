@@ -134,6 +134,8 @@ class NibDataExtractorService
      */
     public function extract(string $id_nib, ?ProfilPerusahaan $profilPerusahaan = null): array
     {
+        $startedAtTotal = NibScreeningMetrics::start();
+
         $nib = Nib::where('id_nib', $id_nib)->first();
 
         if (!$nib) {
@@ -155,7 +157,12 @@ class NibDataExtractorService
         }
 
         // Langkah 1: Ekstraksi teks dari PDF
+        $startedAtPdf = NibScreeningMetrics::start();
         $pdfResult = $this->extractPdf($nib);
+        NibScreeningMetrics::log('pdf_text_extraction', $startedAtPdf, [
+            'id_nib' => $nib->id_nib,
+            'status' => $pdfResult['status'] ?? null,
+        ]);
 
         // Langkah 2: OCR fallback jika diperlukan
         // OCR diperlukan jika:
@@ -178,7 +185,7 @@ class NibDataExtractorService
 
             if ($hasEmptyPages) {
                 // Ada halaman kosong, jalankan OCR untuk fallback
-                $ocrResult = $this->runOcr($nib);
+                $ocrResult = $this->runOcrTimed($nib);
 
                 if ($ocrResult['status'] === NibOcrService::STATUS_OCR_COMPLETED) {
                     $mergedPages = $this->mergePdfOcrPages(
@@ -195,7 +202,7 @@ class NibDataExtractorService
                 $mergedPages = $this->normalizePdfPages($pdfPages);
             }
         } elseif ($pdfResult['status'] === NibPdfExtractorService::STATUS_OCR_REQUIRED) {
-            $ocrResult = $this->runOcr($nib);
+            $ocrResult = $this->runOcrTimed($nib);
 
             if ($ocrResult['status'] === NibOcrService::STATUS_OCR_COMPLETED) {
                 $mergedPages = $this->mergePdfOcrPages(
@@ -222,7 +229,12 @@ class NibDataExtractorService
         $hasAnyText = trim($fullText) !== '';
 
         // Langkah 4: QR decoding
+        $startedAtQr = NibScreeningMetrics::start();
         $qrResult = $this->extractQr($nib);
+        NibScreeningMetrics::log('qr_decoding', $startedAtQr, [
+            'id_nib' => $nib->id_nib,
+            'qr_found' => $qrResult['ditemukan'] ?? false,
+        ]);
 
         // Langkah 5: Ekstraksi field
         $fields = $this->extractFields($mergedPages, $fullText, $qrResult);
@@ -234,6 +246,11 @@ class NibDataExtractorService
         $extractionStatus = $this->determineExtractionStatus($fields, $hasAnyText, $mergedPages);
         $needsReview = $this->determineNeedsReview($fields, $extractionStatus, $comparison);
         $reviewReason = $this->buildReviewReason($fields, $comparison, $needsReview);
+
+        NibScreeningMetrics::log('data_extraction_total', $startedAtTotal, [
+            'id_nib' => $nib->id_nib,
+            'status_ekstraksi' => $extractionStatus,
+        ]);
 
         return [
             'status_ekstraksi' => $extractionStatus,
@@ -296,6 +313,22 @@ class NibDataExtractorService
                 'error' => 'Hasil OCR tidak valid.',
             ];
         }
+
+        return $result;
+    }
+
+    /**
+     * Jalankan OCR dengan pencatatan durasi tahap.
+     */
+    private function runOcrTimed(Nib $nib): array
+    {
+        $startedAt = NibScreeningMetrics::start();
+        $result = $this->runOcr($nib);
+
+        NibScreeningMetrics::log('ocr', $startedAt, [
+            'id_nib' => $nib->id_nib,
+            'status' => $result['status'] ?? null,
+        ]);
 
         return $result;
     }
