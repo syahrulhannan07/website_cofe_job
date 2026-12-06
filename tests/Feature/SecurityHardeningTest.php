@@ -93,6 +93,7 @@ class SecurityHardeningTest extends TestCase
         $this->postJson('/api/v1/auth/portal-pusat/login', [
             'username_email' => 'admin@example.com',
             'kata_sandi' => 'tebakan-salah',
+            'turnstile_token' => 'token-uji',
         ])->assertStatus(429);
 
         $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2'])

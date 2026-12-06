@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import Navbar from '../../komponen/umum/Navbar';
+import TurnstileWidget, { turnstileSiteKey } from '../../komponen/umum/TurnstileWidget';
 import layananAutentikasi from '../../layanan/layananAutentikasi';
 import { masukDenganGoogle } from '../../layanan/firebase';
 import CloudUploadFill from '../../aset/daftar/CloudUploadFill.svg';
@@ -42,8 +43,15 @@ const Daftar = () => {
     const [sedangMemuatGoogle, setSedangMemuatGoogle] = useState(false);
     const [pesanGalat, setPesanGalat] = useState('');
     const [pesanSukses, setPesanSukses] = useState('');
+    const [tokenTurnstile, setTokenTurnstile] = useState('');
+    const turnstileRef = useRef(null);
 
     const navigate = useNavigate();
+
+    const resetTurnstile = () => {
+        setTokenTurnstile('');
+        turnstileRef.current?.reset();
+    };
 
     const pilihHasilLokasi = (hasil, otomatis = false) => {
         const point = { lat: Number(hasil.latitude), lng: Number(hasil.longitude) };
@@ -191,6 +199,12 @@ const Daftar = () => {
             return;
         }
 
+        if (!tokenTurnstile) {
+            setPesanGalat('Selesaikan verifikasi Cloudflare sebelum mendaftar.');
+            setSedangMemuat(false);
+            return;
+        }
+
         let endpoint;
         let payload;
         if (peran === 'Pelamar') {
@@ -200,7 +214,8 @@ const Daftar = () => {
                 email: surel,
                 kata_sandi: kataSandi,
                 konfirmasi_kata_sandi: konfirmasiKataSandi,
-                peran: peran
+                peran: peran,
+                turnstile_token: tokenTurnstile,
             };
         } else {
             endpoint = '/auth/register/perusahaan';
@@ -213,6 +228,7 @@ const Daftar = () => {
             payload.append('alamat', alamatCafe.trim());
             payload.append('latitude', markerPos.lat);
             payload.append('longitude', markerPos.lng);
+            payload.append('turnstile_token', tokenTurnstile);
             if (dokumen) {
                 payload.append('dokumen_legalitas', dokumen);
             }
@@ -239,6 +255,7 @@ const Daftar = () => {
             } else {
                 setPesanGalat(error.response?.data?.message || 'Gagal mendaftar. Silakan coba lagi.');
             }
+            resetTurnstile();
         } finally {
             setSedangMemuat(false);
         }
@@ -246,6 +263,11 @@ const Daftar = () => {
 
     // Handler Daftar dengan Google (hanya untuk Pelamar)
     const menanganiGoogleDaftar = async () => {
+        if (!tokenTurnstile) {
+            setPesanGalat('Selesaikan verifikasi Cloudflare sebelum mendaftar.');
+            return;
+        }
+
         setSedangMemuatGoogle(true);
         setPesanGalat('');
 
@@ -257,6 +279,7 @@ const Daftar = () => {
             const respons = await layananAutentikasi.googleAuth({
                 nama_pengguna: user.displayName || user.email.split('@')[0],
                 email: user.email,
+                turnstile_token: tokenTurnstile,
             });
 
             if (respons.token) {
@@ -278,6 +301,7 @@ const Daftar = () => {
             } else {
                 setPesanGalat(error.response?.data?.message || 'Gagal mendaftar dengan Google. Silakan coba lagi.');
             }
+            resetTurnstile();
         } finally {
             setSedangMemuatGoogle(false);
         }
@@ -639,6 +663,11 @@ const Daftar = () => {
                                     </>
                                 )}
 
+                                <TurnstileWidget
+                                    turnstileRef={turnstileRef}
+                                    onTokenChange={setTokenTurnstile}
+                                />
+
                                 <div className="area-navigasi-bawah flex items-center gap-1 mt-1">
                                     <span className="teks-bawah text-[13px] font-medium text-[#4B2E2B]">Sudah punya akun? </span>
                                     <Link to="/masuk" className="tautan-masuk text-[#C69C6D] text-[13px] font-medium hover:underline">
@@ -649,7 +678,7 @@ const Daftar = () => {
                                 <div className="area-tombol pt-3">
                                     <button
                                         type="submit"
-                                        disabled={sedangMemuat}
+                                        disabled={sedangMemuat || !tokenTurnstile || !turnstileSiteKey}
                                         className="tombol-daftar w-full bg-[#C69C6D] h-[46px] text-[#4B2E2B] font-bold text-[16px] rounded-full hover:bg-[#b88c5d] transition-all shadow-md active:scale-[0.98] disabled:opacity-70 flex items-center justify-center"
                                     >
                                         {sedangMemuat ? 'Memproses...' : 'Daftar'}
@@ -671,7 +700,7 @@ const Daftar = () => {
                                     <button
                                         type="button"
                                         onClick={menanganiGoogleDaftar}
-                                        disabled={sedangMemuatGoogle}
+                                        disabled={sedangMemuatGoogle || !tokenTurnstile || !turnstileSiteKey}
                                         className="tombol-google w-full h-[46px] bg-white border-2 border-[#4B2E2B] rounded-full flex items-center justify-center gap-3 hover:bg-[#F9F5F0] transition-all shadow-sm active:scale-[0.98] disabled:opacity-70 cursor-pointer"
                                     >
                                         {/* Google Icon SVG */}

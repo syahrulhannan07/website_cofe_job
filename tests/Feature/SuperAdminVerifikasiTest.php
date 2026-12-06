@@ -6,6 +6,7 @@ use App\Models\Pengguna;
 use App\Models\ProfilPerusahaan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -24,6 +25,10 @@ class SuperAdminVerifikasiTest extends TestCase
         parent::setUp();
 
         Notification::fake();
+        config(['services.cloudflare.turnstile.secret_key' => 'turnstile-test-secret']);
+        Http::fake([
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true]),
+        ]);
 
         $this->superAdmin = Pengguna::create([
             'nama_pengguna' => 'Super Admin',
@@ -54,6 +59,7 @@ class SuperAdminVerifikasiTest extends TestCase
         $response = $this->postJson('/api/v1/auth/portal-pusat/login', [
             'username_email' => $this->superAdmin->email,
             'kata_sandi' => 'rahasia123',
+            'turnstile_token' => 'turnstile-test-token',
         ]);
 
         $response->assertStatus(200);

@@ -17,13 +17,19 @@ class RegistrationCoordinatesTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+
     protected function setUp(): void
     {
         parent::setUp();
         Storage::fake('public');
         Event::fake([CompanyRegistered::class]);
         Notification::fake();
+        config(['services.cloudflare.turnstile.secret_key' => 'turnstile-test-secret']);
         Http::preventStrayRequests();
+        Http::fake([
+            self::TURNSTILE_VERIFY_URL => Http::response(['success' => true]),
+        ]);
     }
 
     #[DataProvider('validCoordinates')]
@@ -46,7 +52,7 @@ class RegistrationCoordinatesTest extends TestCase
             'latitude' => $coordinates['latitude'] ?? null,
             'longitude' => $coordinates['longitude'] ?? null,
         ]);
-        Http::assertNothingSent();
+        Http::assertNotSent(fn ($request) => $request->url() !== self::TURNSTILE_VERIFY_URL);
     }
 
     public static function validCoordinates(): array
@@ -166,7 +172,7 @@ class RegistrationCoordinatesTest extends TestCase
             'latitude' => -6.4,
             'longitude' => 108.3,
         ]);
-        Http::assertNothingSent();
+        Http::assertNotSent(fn ($request) => $request->url() !== self::TURNSTILE_VERIFY_URL);
     }
 
     public static function normalAddresses(): array
@@ -221,6 +227,7 @@ class RegistrationCoordinatesTest extends TestCase
         $common = [
             'email' => 'coordinate-test@example.com',
             'kata_sandi' => 'password123',
+            'turnstile_token' => 'turnstile-test-token',
         ];
         if ($route === '/api/v1/auth/register/perusahaan') {
             return $common + [
