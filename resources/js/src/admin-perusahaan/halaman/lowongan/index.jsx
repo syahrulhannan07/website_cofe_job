@@ -167,6 +167,26 @@ const HalamanLowongan = () => {
                 </div>
             )}
 
+            {identitas?.status_verifikasi === 'Ditolak' && (
+                <div className="w-full mb-8 bg-[#FEF2F2] rounded-[16px] p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border border-[#C76A6A]/30 shadow-sm animate-in fade-in slide-in-from-top-4 duration-500">
+                    <div className="flex flex-col gap-2 flex-1">
+                        <h3 className="font-jakarta font-semibold text-[16px] text-[#991B1B]">Verifikasi Akun Ditolak</h3>
+                        <p className="font-poppins text-[#4B2E2B] text-[14px] leading-[20px]">
+                            {identitas?.alasan_penolakan
+                                ? `Catatan Super Admin: ${identitas.alasan_penolakan}`
+                                : 'Verifikasi akun Anda ditolak oleh Super Admin. Silakan periksa profil Anda untuk mengajukan ulang.'}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => navigate('/admin/profil')}
+                        className="px-5 py-2.5 rounded-[10px] bg-[#4B2E2B] text-[#F5B759] font-poppins font-semibold text-[13px] hover:bg-[#3d2523] transition-colors shrink-0 cursor-pointer"
+                    >
+                        Buka Profil & Ajukan Ulang
+                    </button>
+                </div>
+            )}
+
             {/* Statistics Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
                 {[

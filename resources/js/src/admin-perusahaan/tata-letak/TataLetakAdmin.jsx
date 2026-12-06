@@ -92,11 +92,25 @@ const TataLetakAdminContent = () => {
                             </h3>
                         </div>
                         <p className="text-[14px] text-[#4B2E2B]/80 leading-relaxed" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                            Mohon maaf, pendaftaran akun kafe Anda ditolak oleh Super Admin karena dokumen atau informasi belum memenuhi syarat. 
-                            <br /><br />
-                            Silakan **periksa email Anda** untuk melihat rincian alasan penolakan secara lengkap dan langkah perbaikan.
+                            Mohon maaf, pendaftaran akun kafe Anda ditolak oleh Super Admin karena dokumen atau informasi belum memenuhi syarat.
                         </p>
-                        <div className="flex justify-end mt-2">
+                        {identitas?.alasan_penolakan && (
+                            <div className="bg-[#FEF2F2] border border-[#C76A6A]/40 rounded-[10px] p-3 text-[13px] text-[#4B2E2B]" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                                <span className="block font-semibold text-[#991B1B] mb-1">Catatan Super Admin:</span>
+                                <span className="whitespace-pre-line">{identitas.alasan_penolakan}</span>
+                            </div>
+                        )}
+                        <div className="flex justify-end gap-2 mt-2">
+                            <button
+                                onClick={() => {
+                                    setShowRejectionModal(false);
+                                    navigate('/admin/profil');
+                                }}
+                                className="px-4 py-2 bg-[#EAE4DC] hover:opacity-90 text-[#4B2E2B] rounded-[8px] font-semibold text-[14px] transition-colors focus:outline-none cursor-pointer"
+                                style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
+                            >
+                                Lihat & Ajukan Ulang
+                            </button>
                             <button
                                 onClick={() => setShowRejectionModal(false)}
                                 className="px-6 py-2 bg-[#4B2E2B] hover:opacity-90 text-[#F5B759] rounded-[8px] font-semibold text-[14px] transition-colors focus:outline-none cursor-pointer"

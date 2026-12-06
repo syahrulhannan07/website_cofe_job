@@ -4,6 +4,7 @@ import Cropper from 'react-easy-crop';
 import api from '../../../../layanan/api';
 import { getCroppedImgBlob } from '../../../util/cropImage';
 import { useInteraksi } from '../../../../komponen/umum/PenyediaInteraksi';
+import { useAdmin } from '../../../konteks/AdminContext';
 
 // Aset SVG
 import pencilSquareSvg      from '../../../aset/profil-perusahaan/PencilSquare.svg';
@@ -12,9 +13,11 @@ import placeholderProfilePng from '../../../aset/profil-perusahaan/placeholder_p
 
 const FotoProfil = ({ variants, data, onUpdate }) => {
     const interaksi = useInteraksi();
+    const { setIdentitas } = useAdmin();
     const fileInputRef = useRef(null);
     const [previewImage, setPreviewImage] = useState(null);
     const [isUploading, setIsUploading] = useState(false);
+    const [isResubmitting, setIsResubmitting] = useState(false);
 
     // State untuk Cropping
     const [imageToCrop, setImageToCrop] = useState(null);
@@ -93,6 +96,27 @@ const FotoProfil = ({ variants, data, onUpdate }) => {
         } finally {
             setIsUploading(false);
             setImageToCrop(null);
+        }
+    };
+
+    const handleAjukanUlang = async () => {
+        try {
+            setIsResubmitting(true);
+            const response = await api.post('/admin/profil-perusahaan/ajukan-ulang');
+            if (response.data?.status === 'success') {
+                interaksi.sukses(response.data.message || 'Pengajuan verifikasi ulang berhasil dikirim.');
+                setIdentitas((prev) => prev ? {
+                    ...prev,
+                    status_verifikasi: 'Pending',
+                    alasan_penolakan: null,
+                } : prev);
+                onUpdate?.();
+            }
+        } catch (error) {
+            const errorMessage = error.response?.data?.message || 'Gagal mengajukan ulang verifikasi. Silakan coba lagi.';
+            interaksi.galat(errorMessage);
+        } finally {
+            setIsResubmitting(false);
         }
     };
 
@@ -175,6 +199,42 @@ const FotoProfil = ({ variants, data, onUpdate }) => {
                     </div>
                 </div>
             </motion.div>
+
+            {data?.status_verifikasi === 'Ditolak' && (
+                <motion.div
+                    variants={variants}
+                    className="kartu-catatan-penolakan w-full bg-[#FEF2F2] border border-[#C76A6A]/40 rounded-[10px] p-4 flex flex-col gap-3 shadow-sm"
+                >
+                    <div className="flex flex-col gap-1">
+                        <span className="font-poppins font-semibold text-[13px] text-[#991B1B]">
+                            Catatan Super Admin
+                        </span>
+                        <p className="font-poppins text-[12px] text-[#4B2E2B] leading-relaxed whitespace-pre-line break-words">
+                            {data?.alasan_penolakan || 'Tidak ada catatan tambahan.'}
+                        </p>
+                    </div>
+
+                    <p className="font-poppins text-[11px] text-[#4B2E2B]/70 leading-snug">
+                        Perbarui data profil atau dokumen Anda bila diperlukan, lalu tekan tombol di bawah untuk mengajukan verifikasi ulang.
+                    </p>
+
+                    <button
+                        type="button"
+                        onClick={handleAjukanUlang}
+                        disabled={isResubmitting}
+                        className="w-full py-2.5 px-4 rounded-[8px] bg-[#4B2E2B] hover:bg-[#3d2523] text-[#F5B759] font-poppins font-semibold text-[13px] transition-colors disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                        {isResubmitting ? (
+                            <>
+                                <div className="w-4 h-4 border-2 border-[#F5B759]/30 border-t-[#F5B759] rounded-full animate-spin" />
+                                Mengajukan...
+                            </>
+                        ) : (
+                            'Ajukan Ulang'
+                        )}
+                    </button>
+                </motion.div>
+            )}
 
             {/* MODAL CROPPER */}
             <AnimatePresence>

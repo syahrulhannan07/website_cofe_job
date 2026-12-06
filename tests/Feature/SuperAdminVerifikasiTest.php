@@ -7,6 +7,7 @@ use App\Models\ProfilPerusahaan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use PHPOpenSourceSaver\JWTAuth\Facades\JWTAuth;
 use Tests\TestCase;
 
 class SuperAdminVerifikasiTest extends TestCase
@@ -107,6 +108,74 @@ class SuperAdminVerifikasiTest extends TestCase
             ->postJson("/api/v1/superadmin/verifikasi/{$this->profilPerusahaan->id_perusahaan}/tolak", [
                 'alasan' => 'abc',
             ]);
+
+        $response->assertStatus(422);
+    }
+
+    public function test_admin_perusahaan_dapat_melihat_catatan_penolakan_dan_mengajukan_ulang_verifikasi(): void
+    {
+        $this->adminPerusahaan->update(['status_akun' => 'Aktif']);
+
+        $superAdminToken = $this->loginSuperAdmin();
+        $adminToken = JWTAuth::fromUser($this->adminPerusahaan);
+
+        // 1. Super Admin menolak dengan catatan
+        $rejectResponse = $this->withHeader('Authorization', 'Bearer ' . $superAdminToken)
+            ->putJson("/api/v1/super-admin/verifikasi/{$this->profilPerusahaan->id_perusahaan}/tolak", [
+                'alasan' => 'Dokumen NIB buram, silakan unggah ulang.',
+            ]);
+        $rejectResponse->assertStatus(200);
+
+        // Pastikan tidak muncul di daftar pending Super Admin
+        $pendingAfterReject = $this->withHeader('Authorization', 'Bearer ' . $superAdminToken)
+            ->getJson('/api/v1/super-admin/verifikasi');
+        $pendingAfterReject->assertStatus(200);
+        $this->assertEmpty($pendingAfterReject->json('data'));
+
+        // 2. Admin Perusahaan melihat status Ditolak & catatan penolakan di profil dan dashboard
+        $profilResponse = $this->actingAs($this->adminPerusahaan, 'api')
+            ->getJson('/api/v1/admin/profil-perusahaan');
+        $profilResponse->assertStatus(200)
+            ->assertJsonPath('data.status_verifikasi', 'Ditolak')
+            ->assertJsonPath('data.alasan_penolakan', 'Dokumen NIB buram, silakan unggah ulang.');
+
+        $dashboardResponse = $this->actingAs($this->adminPerusahaan, 'api')
+            ->getJson('/api/v1/admin/dashboard');
+        $dashboardResponse->assertStatus(200)
+            ->assertJsonPath('data.identitas.status_verifikasi', 'Ditolak')
+            ->assertJsonPath('data.identitas.alasan_penolakan', 'Dokumen NIB buram, silakan unggah ulang.');
+
+        // 3. Admin Perusahaan menekan tombol ajukan ulang
+        $resubmitResponse = $this->actingAs($this->adminPerusahaan, 'api')
+            ->postJson('/api/v1/admin/profil-perusahaan/ajukan-ulang');
+        $resubmitResponse->assertStatus(200)
+            ->assertJsonPath('data.status_verifikasi', 'Pending')
+            ->assertJsonPath('data.alasan_penolakan', null);
+
+        $this->assertDatabaseHas('profil_perusahaan', [
+            'id_perusahaan' => $this->profilPerusahaan->id_perusahaan,
+            'status_verifikasi' => 'Pending',
+            'alasan_penolakan' => null,
+        ]);
+
+        // 4. Perusahaan muncul kembali di halaman verifikasi Super Admin
+        $pendingAfterResubmit = $this->actingAs($this->superAdmin, 'api')
+            ->getJson('/api/v1/super-admin/verifikasi');
+        $pendingAfterResubmit->assertStatus(200);
+        $this->assertCount(1, $pendingAfterResubmit->json('data'));
+        $this->assertSame(
+            $this->profilPerusahaan->id_perusahaan,
+            $pendingAfterResubmit->json('data.0.id_perusahaan')
+        );
+    }
+
+    public function test_ajukan_ulang_ditolak_jika_status_bukan_ditolak(): void
+    {
+        $this->adminPerusahaan->update(['status_akun' => 'Aktif']);
+        $adminToken = JWTAuth::fromUser($this->adminPerusahaan);
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $adminToken)
+            ->postJson('/api/v1/admin/profil-perusahaan/ajukan-ulang');
 
         $response->assertStatus(422);
     }

@@ -107,7 +107,8 @@ class DashboardController extends Controller
                     'nama_pengguna' => $admin->nama_pengguna,
                     'nama_perusahaan' => $perusahaan->nama_perusahaan,
                     'logo_perusahaan' => $perusahaan->logo_perusahaan ? asset('storage/' . $perusahaan->logo_perusahaan) : null,
-                    'status_verifikasi' => $perusahaan->status_verifikasi
+                    'status_verifikasi' => $perusahaan->status_verifikasi,
+                    'alasan_penolakan' => $perusahaan->alasan_penolakan,
                 ],
                 'statistik' => [
                     'total_pelamar' => $totalPelamar,

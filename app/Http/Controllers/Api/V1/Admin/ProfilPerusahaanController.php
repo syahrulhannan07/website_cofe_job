@@ -154,6 +154,44 @@ class ProfilPerusahaanController extends Controller
     }
 
     /**
+     * Ajukan ulang verifikasi perusahaan setelah ditolak oleh Super Admin.
+     */
+    public function ajukanUlang()
+    {
+        $admin = auth('api')->user();
+        $profil = $admin->profilPerusahaan;
+
+        if (!$profil) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Profil perusahaan tidak ditemukan',
+            ], 404);
+        }
+
+        if ($profil->status_verifikasi !== 'Ditolak') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pengajuan ulang verifikasi hanya dapat dilakukan jika status verifikasi ditolak.',
+            ], 422);
+        }
+
+        $profil->status_verifikasi = 'Pending';
+        $profil->alasan_penolakan = null;
+        $profil->save();
+
+        // Keep response-only user fields off the persisted company model.
+        $data = $profil->toArray();
+        $data['nama_pengguna'] = $admin->nama_pengguna;
+        $data['email'] = $admin->email;
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Pengajuan verifikasi ulang berhasil dikirim',
+            'data' => $data,
+        ]);
+    }
+
+    /**
      * Ganti password perusahaan menggunakan password lama.
      */
     public function updatePassword(Request $request)
