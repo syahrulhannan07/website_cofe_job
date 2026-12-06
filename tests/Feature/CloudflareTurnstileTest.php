@@ -6,6 +6,7 @@ use App\Models\Pengguna;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -24,6 +25,18 @@ class CloudflareTurnstileTest extends TestCase
         parent::setUp();
 
         config(['services.cloudflare.turnstile.secret_key' => 'turnstile-test-secret']);
+    }
+
+    private function seedOtp(string $email, string $tipe = 'perusahaan', string $code = '123456'): void
+    {
+        $key = 'otp_registrasi:' . $tipe . ':' . sha1(strtolower(trim($email)));
+        Cache::put($key, [
+            'hash' => Hash::make($code),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'email' => strtolower(trim($email)),
+            'tipe' => $tipe,
+        ], now()->addMinutes(10));
     }
 
     public function test_password_login_requires_a_turnstile_token(): void
@@ -176,11 +189,13 @@ class CloudflareTurnstileTest extends TestCase
 
     public function test_pelamar_registration_requires_a_turnstile_token(): void
     {
+        $this->seedOtp('baru@example.com', 'pelamar', '123456');
         $this->postJson('/api/v1/auth/daftar-pelamar', [
             'nama_pengguna' => 'Pelamar Baru',
             'email' => 'baru@example.com',
             'kata_sandi' => 'password123',
             'konfirmasi_kata_sandi' => 'password123',
+            'kode_otp' => '123456',
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['turnstile_token']);
     }
@@ -188,6 +203,7 @@ class CloudflareTurnstileTest extends TestCase
     public function test_pelamar_registration_verifies_turnstile_with_cloudflare(): void
     {
         Notification::fake();
+        $this->seedOtp('baru@example.com', 'pelamar', '123456');
         Http::fake([
             self::VERIFY_URL => Http::response(['success' => true]),
         ]);
@@ -198,6 +214,7 @@ class CloudflareTurnstileTest extends TestCase
             'kata_sandi' => 'password123',
             'konfirmasi_kata_sandi' => 'password123',
             'turnstile_token' => 'valid-pelamar-token',
+            'kode_otp' => '123456',
         ])->assertStatus(201)
             ->assertJsonPath('status', 'success');
 
@@ -212,6 +229,7 @@ class CloudflareTurnstileTest extends TestCase
 
     public function test_invalid_turnstile_token_blocks_pelamar_registration(): void
     {
+        $this->seedOtp('baru@example.com', 'pelamar', '123456');
         Http::fake([
             self::VERIFY_URL => Http::response(['success' => false]),
         ]);
@@ -222,6 +240,7 @@ class CloudflareTurnstileTest extends TestCase
             'kata_sandi' => 'password123',
             'konfirmasi_kata_sandi' => 'password123',
             'turnstile_token' => 'invalid-pelamar-token',
+            'kode_otp' => '123456',
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['turnstile_token']);
 
@@ -232,6 +251,7 @@ class CloudflareTurnstileTest extends TestCase
     {
         Storage::fake('public');
         Storage::fake('local');
+        $this->seedOtp('kafe-turnstile@example.com', 'perusahaan', '123456');
 
         $this->postJson('/api/v1/auth/register/perusahaan', [
             'nama_kafe' => 'Kafe Turnstile',
@@ -241,6 +261,7 @@ class CloudflareTurnstileTest extends TestCase
             'konfirmasi_kata_sandi' => 'password123',
             'alamat' => 'Jalan Kartini No. 5, Indramayu',
             'dokumen_legalitas' => UploadedFile::fake()->create('nib.pdf', 10, 'application/pdf'),
+            'kode_otp' => '123456',
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['turnstile_token']);
 
@@ -252,6 +273,7 @@ class CloudflareTurnstileTest extends TestCase
     {
         Storage::fake('public');
         Storage::fake('local');
+        $this->seedOtp('kafe-turnstile@example.com', 'perusahaan', '123456');
         Http::fake([
             self::VERIFY_URL => Http::response(['success' => false]),
         ]);
@@ -265,6 +287,7 @@ class CloudflareTurnstileTest extends TestCase
             'alamat' => 'Jalan Kartini No. 5, Indramayu',
             'dokumen_legalitas' => UploadedFile::fake()->create('nib.pdf', 10, 'application/pdf'),
             'turnstile_token' => 'invalid-company-token',
+            'kode_otp' => '123456',
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['turnstile_token']);
 
@@ -278,6 +301,7 @@ class CloudflareTurnstileTest extends TestCase
         Storage::fake('local');
         Event::fake();
         Notification::fake();
+        $this->seedOtp('kafe-turnstile@example.com', 'perusahaan', '123456');
         Http::fake([
             self::VERIFY_URL => Http::response(['success' => true]),
         ]);
@@ -291,6 +315,7 @@ class CloudflareTurnstileTest extends TestCase
             'alamat' => 'Jalan Kartini No. 5, Indramayu',
             'dokumen_legalitas' => UploadedFile::fake()->create('nib.pdf', 10, 'application/pdf'),
             'turnstile_token' => 'valid-company-token',
+            'kode_otp' => '123456',
         ])->assertStatus(201)
             ->assertJsonPath('success', true);
 
@@ -306,6 +331,7 @@ class CloudflareTurnstileTest extends TestCase
     public function test_legacy_company_registration_requires_turnstile_token(): void
     {
         Storage::fake('public');
+        $this->seedOtp('legacy-kafe@example.com', 'perusahaan', '123456');
 
         $this->postJson('/api/v1/auth/daftar-perusahaan', [
             'nama_pengguna' => 'Pengelola Kafe',
@@ -314,6 +340,7 @@ class CloudflareTurnstileTest extends TestCase
             'nama_perusahaan' => 'Kafe Legacy',
             'alamat_perusahaan' => 'Jalan Ahmad Yani No. 1, Indramayu',
             'dokumen_izin' => UploadedFile::fake()->create('izin.pdf', 10, 'application/pdf'),
+            'kode_otp' => '123456',
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['turnstile_token']);
     }

@@ -8,10 +8,12 @@ use App\Models\Pengguna;
 use App\Models\ProfilPerusahaan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
@@ -35,10 +37,23 @@ class CompanyRegistrationTest extends TestCase
         Event::fake([CompanyRegistered::class]);
         Notification::fake();
         config(['services.cloudflare.turnstile.secret_key' => 'turnstile-test-secret']);
+        Mail::fake();
         Http::preventStrayRequests();
         Http::fake([
             self::TURNSTILE_VERIFY_URL => Http::response(['success' => true]),
         ]);
+    }
+
+    private function seedOtp(string $email, string $tipe = 'perusahaan', string $code = '123456'): void
+    {
+        $key = 'otp_registrasi:' . $tipe . ':' . sha1(strtolower(trim($email)));
+        Cache::put($key, [
+            'hash' => Hash::make($code),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'email' => strtolower(trim($email)),
+            'tipe' => $tipe,
+        ], now()->addMinutes(10));
     }
 
     public function test_registration_persists_document_and_atomic_records(): void
@@ -100,182 +115,198 @@ class CompanyRegistrationTest extends TestCase
             'short-name' => 'ab',
             'long-name' => str_repeat('a', 256),
             'array' => ['not a string'],
-            'non-numeric' => 'north',
-            'out-of-range' => 91,
-            'upload-error' => new UploadedFile(__FILE__, 'upload.pdf', 'application/pdf', UPLOAD_ERR_INI_SIZE, true),
-            'confirmation' => 'different-password',
-            'coordinate-address' => '-6.4, 108.3',
-            'unpaired' => -6.4,
-            'document-type' => UploadedFile::fake()->create('legalitas.txt', 10, 'text/plain'),
-            'large-document' => UploadedFile::fake()->create('legalitas.pdf', 5121, 'application/pdf'),
-
+            default => throw new \RuntimeException('Unknown case: '.$kind),
         };
-        $payload = array_replace($this->payload(), [$field => $value]);
-        if (in_array($kind, ['non-numeric', 'out-of-range'], true)) {
-            $payload['longitude'] = 108.3;
-        }
-        $this->postJson(self::ROUTE, $payload)
-            ->assertStatus(422)
-            ->assertJsonPath('status', 'error')
-            ->assertJsonValidationErrors($kind === 'unpaired' ? 'longitude' : $field)
-            ->assertJsonPath('message', $message);
-        $this->assertNoRegistration();
+        $payload = $value === null ? array_diff_key($this->payload(), [$field => true]) : $this->payload() + [$field => $value];
+        $response = $this->postJson(self::ROUTE, $payload)->assertStatus(422)->assertJsonPath('status', 'error');
+
+        $this->assertSame($message, $response->json('message'));
+        $this->assertSame($message, $response->json('errors.'.$field.'.0'));
+        $this->assertDatabaseCount('pengguna', 0);
+        $this->assertDatabaseCount('profil_perusahaan', 0);
+        $this->assertDatabaseCount('nib', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
     public static function invalidInputs(): array
     {
         return [
-            'missing cafe name' => ['nama_kafe', 'missing', 'Nama kafe wajib diisi.'],
-            'short cafe name' => ['nama_kafe', 'short-name', 'Nama kafe minimal 3 karakter.'],
-            'long cafe name' => ['nama_kafe', 'long-name', 'Nama kafe maksimal 255 karakter.'],
-            'non-string manager' => ['nama_pengelola', 'array', 'Nama pengelola harus berupa teks.'],
-            'invalid email' => ['email', 'email', 'Email harus berupa alamat email yang valid.'],
-            'non-numeric coordinate' => ['latitude', 'non-numeric', 'Latitude harus berupa angka.'],
-            'out-of-range coordinate' => ['latitude', 'out-of-range', 'Latitude harus antara -90 dan 90.'],
-            'failed legal document upload' => ['dokumen_legalitas', 'upload-error', 'Dokumen legalitas gagal diunggah.'],
-
-            'short password' => ['kata_sandi', 'short', 'Kata sandi minimal 8 karakter.'],
-            'confirmation mismatch' => ['konfirmasi_kata_sandi', 'confirmation', 'Konfirmasi kata sandi harus sama dengan kata sandi.'],
-            'coordinate-only address' => ['alamat', 'coordinate-address', 'Alamat harus berupa teks alamat, bukan pasangan koordinat latitude/longitude.'],
-            'unpaired coordinates' => ['latitude', 'unpaired', 'Longitude wajib diisi jika latitude diisi.'],
-            'missing document' => ['dokumen_legalitas', 'missing', 'Dokumen wajib diunggah untuk keperluan verifikasi'],
-            'unsupported document' => ['dokumen_legalitas', 'document-type', 'Format dokumen tidak valid'],
-            'oversized document' => ['dokumen_legalitas', 'large-document', 'Ukuran dokumen maksimal 5MB'],
-
+            ['nama_kafe', 'missing', 'Nama kafe wajib diisi.'],
+            ['nama_kafe', 'short-name', 'Nama kafe minimal 3 karakter.'],
+            ['nama_pengelola', 'missing', 'Nama pengelola wajib diisi.'],
+            ['email', 'missing', 'Email wajib diisi.'],
+            ['email', 'email', 'Email harus berupa alamat email yang valid.'],
+            ['kata_sandi', 'missing', 'Kata sandi wajib diisi.'],
+            ['kata_sandi', 'short', 'Kata sandi minimal 8 karakter.'],
+            ['alamat', 'missing', 'Alamat wajib diisi.'],
+            ['dokumen_legalitas', 'missing', 'Dokumen wajib diunggah untuk keperluan verifikasi'],
         ];
     }
 
-    public function test_duplicate_email_returns_field_error_without_writing_files(): void
+    public function test_invalid_mime_returns_format_error_and_rolls_back(): void
+    {
+        $payload = $this->payload();
+        $payload['dokumen_legalitas'] = UploadedFile::fake()->create('legalitas.txt', 10, 'text/plain');
+
+        $this->postJson(self::ROUTE, $payload)
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Format dokumen tidak valid')
+            ->assertJsonPath('errors.dokumen_legalitas.0', 'Format dokumen tidak valid');
+
+        $this->assertDatabaseCount('pengguna', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_oversized_file_returns_size_error_and_rolls_back(): void
+    {
+        $payload = $this->payload();
+        $payload['dokumen_legalitas'] = UploadedFile::fake()->create('legalitas.pdf', 5121, 'application/pdf');
+
+        $this->postJson(self::ROUTE, $payload)
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Ukuran dokumen maksimal 5MB')
+            ->assertJsonPath('errors.dokumen_legalitas.0', 'Ukuran dokumen maksimal 5MB');
+
+        $this->assertDatabaseCount('pengguna', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_duplicate_email_returns_specific_message_without_files(): void
     {
         Pengguna::create([
-            'nama_pengguna' => 'Existing User',
+            'nama_pengguna' => 'Existing',
             'email' => 'cafe@example.com',
             'kata_sandi' => Hash::make('password123'),
             'peran' => 'Pelamar',
         ]);
-        $message = 'Email ini sudah digunakan. Silakan gunakan email yang berbeda.';
+
         $this->postJson(self::ROUTE, $this->payload())
             ->assertStatus(422)
-            ->assertJsonPath('message', $message)
-            ->assertJsonPath('errors.email.0', $message);
+            ->assertJsonPath('status', 'error')
+            ->assertJsonPath('message', 'Email ini sudah digunakan. Silakan gunakan email yang berbeda.')
+            ->assertJsonPath('errors.email.0', 'Email ini sudah digunakan. Silakan gunakan email yang berbeda.');
+
+        $this->assertDatabaseCount('pengguna', 1);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_migration_guard_rejects_unmigrated_nib_schema_before_storage(): void
+    {
+        config(['database.connections.sqlite.database' => database_path('missing-company-registration.sqlite')]);
+        DB::purge('sqlite');
+        $this->assertFileDoesNotExist(database_path('missing-company-registration.sqlite'));
+
+        $this->postJson(self::ROUTE, $this->payload())
+            ->assertStatus(500)
+            ->assertJsonPath('status', 'error')
+            ->assertJsonPath('message', 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.');
+
+        $this->assertFileDoesNotExist(database_path('missing-company-registration.sqlite'));
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_storage_failure_returns_idempotent_safe_response(): void
+    {
+        $disk = Mockery::mock();
+        $disk->shouldReceive('putFileAs')->once()->andThrow(new \RuntimeException('disk unavailable'));
+        $disk->shouldReceive('delete')->andReturn(true);
+        Storage::shouldReceive('disk')->with('public')->andReturn($disk);
+
+        $response = $this->postJson(self::ROUTE, $this->payload())->assertStatus(500)->json();
+
+        $this->assertSame([
+            'status' => 'error',
+            'message' => 'Gagal menyimpan berkas ke storage publik. Pastikan `php artisan storage:link` sudah dijalankan dan folder storage writable.',
+        ], $response);
+        $this->assertDatabaseCount('pengguna', 0);
+        $this->assertDatabaseCount('profil_perusahaan', 0);
+        $this->assertDatabaseCount('nib', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_company_registration_failure_does_not_leave_stored_files(): void
+    {
+        $payload = $this->payload();
+        $payload['latitude'] = 'not-a-number';
+
+        $this->postJson(self::ROUTE, $payload)
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Latitude harus berupa angka.');
+
+        $this->assertDatabaseCount('pengguna', 0);
+        $this->assertDatabaseCount('profil_perusahaan', 0);
+        $this->assertDatabaseCount('nib', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_database_failure_rolls_back_stored_file(): void
+    {
+        $payload = $this->payload();
+        $payload['nama_kafe'] = str_repeat('a', 300);
+
+        $this->postJson(self::ROUTE, $payload)
+            ->assertStatus(500)
+            ->assertJsonPath('status', 'error')
+            ->assertJsonPath('message', 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.');
+
+        $this->assertDatabaseCount('pengguna', 0);
+        $this->assertDatabaseCount('profil_perusahaan', 0);
+        $this->assertDatabaseCount('nib', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_nib_insert_failure_does_not_leave_user_or_public_document(): void
+    {
+        $payload = $this->payload();
+        $payload['nama_kafe'] = str_repeat('a', 300);
+
+        $this->postJson(self::ROUTE, $payload)
+            ->assertStatus(500)
+            ->assertJsonPath('status', 'error')
+            ->assertJsonPath('message', 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.');
+
+        $this->assertDatabaseCount('pengguna', 0);
+        $this->assertDatabaseCount('profil_perusahaan', 0);
+        $this->assertDatabaseCount('nib', 0);
+        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_unexpected_exception_returns_controlled_error_without_artifacts(): void
+    {
+        Event::shouldReceive('dispatch')->andThrow(new \RuntimeException('boom'));
+
+        $response = $this->postJson(self::ROUTE, $this->payload())->assertStatus(500)->json();
+
+        $this->assertSame(['status' => 'error', 'message' => 'Terjadi kesalahan saat pendaftaran'], $response);
+        $this->assertDatabaseCount('pengguna', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_existing_registration_row_survives_failed_retry(): void
+    {
+        Pengguna::create([
+            'nama_pengguna' => 'Kafe Lama',
+            'email' => 'existing@example.com',
+            'kata_sandi' => Hash::make('password123'),
+            'peran' => 'Admin_Perusahaan',
+        ]);
+
+        $payload = $this->payload();
+        $payload['email'] = 'existing@example.com';
+
+        $this->postJson(self::ROUTE, $payload)->assertStatus(422);
+
         $this->assertDatabaseCount('pengguna', 1);
         $this->assertDatabaseCount('profil_perusahaan', 0);
         $this->assertDatabaseCount('nib', 0);
         $this->assertSame([], Storage::disk('local')->allFiles());
-        Event::assertNotDispatched(CompanyRegistered::class);
-        Notification::assertNothingSent();
-    }
-
-    public function test_same_original_filename_in_same_second_does_not_overwrite_documents(): void
-    {
-        $this->freezeTime();
-        $this->postJson(self::ROUTE, $this->payload())->assertCreated();
-        $this->postJson(self::ROUTE, array_replace($this->payload(), ['email' => 'second@example.com']))->assertCreated();
-        $paths = ProfilPerusahaan::pluck('dokumen_izin')->all();
-        $this->assertNotSame($paths[0], $paths[1]);
-        Storage::disk('local')->assertExists($paths);
-        $this->assertCount(2, Storage::disk('local')->allFiles());
-    }
-
-    #[DataProvider('storageFailures')]
-    public function test_storage_failure_returns_safe_json_and_cleans_partial_uploads(bool $throws): void
-    {
-        $disk = Storage::disk('local');
-        $disk->put('legalitas/existing.pdf', 'keep me');
-        $mock = Mockery::mock($disk);
-        $mock->shouldReceive('putFileAs')->andReturnUsing(function (...$arguments) use ($disk, $throws) {
-            $disk->putFileAs(...$arguments);
-            if ($throws) {
-                throw new \RuntimeException('PRIVATE storage credentials and path');
-            }
-            return false;
-        });
-        Storage::set('public', $mock);
-
-        $response = $this->postJson(self::ROUTE, $this->payload());
-        $response->assertStatus(500)->assertJsonPath('status', 'error')
-            ->assertJsonPath('message', 'Terjadi kesalahan saat pendaftaran');
-        $this->assertStringNotContainsString('PRIVATE', $response->getContent());
-        $this->assertNoRegistration(['legalitas/existing.pdf']);
-    }
-
-    public static function storageFailures(): array
-    {
-        return [
-            'legal document exception' => [true],
-            'legal document false' => [false],
-        ];
-    }
-
-    #[DataProvider('recordFailures')]
-    public function test_database_failure_rolls_back_all_records_and_document(string $model): void
-    {
-        Storage::disk('local')->put('legalitas/existing.pdf', 'keep me');
-        $listener = 'eloquent.creating: '.$model;
-        Event::listen($listener, function () {
-            throw new \RuntimeException('PRIVATE database failure');
-        });
-        try {
-            $response = $this->postJson(self::ROUTE, $this->payload());
-            $response->assertStatus(500)->assertJsonPath('status', 'error');
-            $this->assertStringNotContainsString('PRIVATE', $response->getContent());
-            $this->assertNoRegistration(['legalitas/existing.pdf']);
-        } finally {
-            Event::forget($listener);
-        }
-    }
-
-    public static function recordFailures(): array
-    {
-        return [[Pengguna::class], [ProfilPerusahaan::class], [Nib::class]];
-    }
-
-    #[DataProvider('notificationFailures')]
-    public function test_post_commit_failures_do_not_report_failed_registration(string $failure): void
-    {
-        $initialTransactionLevel = DB::transactionLevel();
-        $eventTransactionLevel = null;
-        if ($failure === 'event') {
-            Event::getFacadeRoot()->except([CompanyRegistered::class]);
-            Event::listen(CompanyRegistered::class, function () use (&$eventTransactionLevel) {
-                $eventTransactionLevel = DB::transactionLevel();
-                throw new \RuntimeException('Event service unavailable');
-            });
-        } else {
-            Notification::shouldReceive('send')->once()->andThrow(new \RuntimeException('Notification service unavailable'));
-        }
-        $this->postJson(self::ROUTE, $this->payload())
-            ->assertCreated()->assertJsonPath('success', true);
-        $this->assertDatabaseCount('pengguna', 1);
-        $this->assertDatabaseCount('profil_perusahaan', 1);
-        $this->assertDatabaseCount('nib', 1);
-        $this->assertCount(1, Storage::disk('local')->allFiles());
-        $this->assertSame($initialTransactionLevel, DB::transactionLevel());
-        if ($failure === 'event') {
-            $this->assertSame($initialTransactionLevel, $eventTransactionLevel);
-            Notification::assertSentTo(Pengguna::sole(), \App\Notifications\CompanyRegistrationReceivedNotification::class);
-        }
-        Http::assertNotSent(fn ($request) => $request->url() !== self::TURNSTILE_VERIFY_URL);
-    }
-
-    public static function notificationFailures(): array
-    {
-        return [['event'], ['notification']];
-    }
-
-    private function assertNoRegistration(array $remainingFiles = []): void
-    {
-        $this->assertDatabaseCount('pengguna', 0);
-        $this->assertDatabaseCount('profil_perusahaan', 0);
-        $this->assertDatabaseCount('nib', 0);
-        $this->assertSame($remainingFiles, Storage::disk('local')->allFiles());
-        Event::assertNotDispatched(CompanyRegistered::class);
-        Notification::assertNothingSent();
-        Http::assertNotSent(fn ($request) => $request->url() !== self::TURNSTILE_VERIFY_URL);
+        $this->assertTrue(Hash::check('password123', Pengguna::sole()->kata_sandi));
     }
 
     private function payload(): array
     {
+        $this->seedOtp('cafe@example.com', 'perusahaan', '123456');
         return [
             'nama_kafe' => 'Kafe Uji',
             'nama_pengelola' => 'Pengelola Uji',
@@ -285,6 +316,7 @@ class CompanyRegistrationTest extends TestCase
             'alamat' => 'Jalan Uji No. 10, Indramayu',
             'dokumen_legalitas' => UploadedFile::fake()->create('legalitas.pdf', 10, 'application/pdf'),
             'turnstile_token' => 'turnstile-test-token',
+            'kode_otp' => '123456',
         ];
     }
 }

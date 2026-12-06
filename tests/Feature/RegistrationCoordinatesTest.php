@@ -6,8 +6,11 @@ use App\Events\CompanyRegistered;
 use App\Models\ProfilPerusahaan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -26,10 +29,23 @@ class RegistrationCoordinatesTest extends TestCase
         Event::fake([CompanyRegistered::class]);
         Notification::fake();
         config(['services.cloudflare.turnstile.secret_key' => 'turnstile-test-secret']);
+        Mail::fake();
         Http::preventStrayRequests();
         Http::fake([
             self::TURNSTILE_VERIFY_URL => Http::response(['success' => true]),
         ]);
+    }
+
+    private function seedOtp(string $email, string $tipe = 'perusahaan', string $code = '123456'): void
+    {
+        $key = 'otp_registrasi:' . $tipe . ':' . sha1(strtolower(trim($email)));
+        Cache::put($key, [
+            'hash' => Hash::make($code),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'email' => strtolower(trim($email)),
+            'tipe' => $tipe,
+        ], now()->addMinutes(10));
     }
 
     #[DataProvider('validCoordinates')]
@@ -224,10 +240,12 @@ class RegistrationCoordinatesTest extends TestCase
 
     private function payload(string $route): array
     {
+        $this->seedOtp('coordinate-test@example.com', 'perusahaan', '123456');
         $common = [
             'email' => 'coordinate-test@example.com',
             'kata_sandi' => 'password123',
             'turnstile_token' => 'turnstile-test-token',
+            'kode_otp' => '123456',
         ];
         if ($route === '/api/v1/auth/register/perusahaan') {
             return $common + [

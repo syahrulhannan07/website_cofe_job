@@ -49,6 +49,11 @@ const layananAutentikasi = {
         return respons.data;
     },
 
+    kirimOtpRegistrasi: async (data) => {
+        const respons = await api.post('/auth/kirim-otp-registrasi', data);
+        return respons.data;
+    },
+
     /**
      * Login/Daftar menggunakan akun Google (Firebase).
      * Mengirim data dari Firebase ke backend Laravel untuk mendapatkan JWT token.

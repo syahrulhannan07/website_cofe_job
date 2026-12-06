@@ -36,8 +36,11 @@ class RegisterController extends Controller
             'kata_sandi' => 'required|string|min:8',
             'konfirmasi_kata_sandi' => 'required|same:kata_sandi',
             'turnstile_token' => 'required|string|max:2048',
+            'kode_otp' => 'required|digits:6',
         ], [
             'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
+            'kode_otp.required' => 'Kode OTP wajib diisi.',
+            'kode_otp.digits' => 'Kode OTP harus 6 digit angka.',
         ]);
 
         if ($validator->fails()) {
@@ -60,6 +63,15 @@ class RegisterController extends Controller
             ], 409);
         }
 
+        $otp = RegistrationOtpController::verifikasiKode('pelamar', (string) $request->email, (string) $request->kode_otp);
+        if (!$otp['ok']) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $otp['message'],
+                'errors' => ['kode_otp' => [$otp['message']]],
+            ], 422);
+        }
+
         try {
             DB::beginTransaction();
 
@@ -78,6 +90,8 @@ class RegisterController extends Controller
             ]);
 
             DB::commit();
+
+            RegistrationOtpController::hapusKode('pelamar', (string) $request->email);
 
             // Kirim notifikasi selamat datang ke pelamar
             $pengguna->notify(new \App\Notifications\NewApplicantRegisteredNotification());
@@ -129,8 +143,11 @@ class RegisterController extends Controller
             'longitude' => 'nullable|required_with:latitude|numeric|between:-180,180',
             'dokumen_izin' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120',
             'turnstile_token' => 'required|string|max:2048',
+            'kode_otp' => 'required|digits:6',
         ], [
             'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
+            'kode_otp.required' => 'Kode OTP wajib diisi.',
+            'kode_otp.digits' => 'Kode OTP harus 6 digit angka.',
         ]);
 
         if ($validator->fails()) {
@@ -151,6 +168,15 @@ class RegisterController extends Controller
                 'status' => 'error',
                 'message' => 'Email sudah digunakan'
             ], 409);
+        }
+
+        $otp = RegistrationOtpController::verifikasiKode('perusahaan', (string) $request->email, (string) $request->kode_otp);
+        if (!$otp['ok']) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $otp['message'],
+                'errors' => ['kode_otp' => [$otp['message']]],
+            ], 422);
         }
 
         try {
@@ -186,6 +212,8 @@ class RegisterController extends Controller
             event(new \App\Events\CompanyRegistered($perusahaan));
 
             DB::commit();
+
+            RegistrationOtpController::hapusKode('perusahaan', (string) $request->email);
 
             // Kirim notifikasi registrasi berhasil ke perusahaan
             $pengguna->notify(new \App\Notifications\CompanyRegistrationReceivedNotification($perusahaan));
@@ -237,6 +265,7 @@ class RegisterController extends Controller
             'dokumen_legalitas' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120',
             'foto_outlet' => 'nullable|file|mimes:jpg,jpeg,png|max:5120',
             'turnstile_token' => 'required|string|max:2048',
+            'kode_otp' => 'required|digits:6',
 
         ], [
             'required' => ':attribute wajib diisi.',
@@ -257,6 +286,8 @@ class RegisterController extends Controller
             'foto_outlet.mimes' => 'Format foto outlet tidak valid (JPG/JPEG/PNG).',
             'foto_outlet.max' => 'Ukuran foto outlet maksimal 5MB',
             'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
+            'kode_otp.required' => 'Kode OTP wajib diisi.',
+            'kode_otp.digits' => 'Kode OTP harus 6 digit angka.',
 
         ], [
             'nama_kafe' => 'Nama kafe',
@@ -271,6 +302,7 @@ class RegisterController extends Controller
             'dokumen_legalitas' => 'Dokumen legalitas',
             'foto_outlet' => 'Foto outlet',
             'turnstile_token' => 'Verifikasi Cloudflare',
+            'kode_otp' => 'Kode OTP',
 
         ]);
 
@@ -293,6 +325,15 @@ class RegisterController extends Controller
                 'status' => 'error',
                 'message' => $message,
                 'errors' => ['email' => [$message]],
+            ], 422);
+        }
+
+        $otp = RegistrationOtpController::verifikasiKode('perusahaan', (string) $request->email, (string) $request->kode_otp);
+        if (!$otp['ok']) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $otp['message'],
+                'errors' => ['kode_otp' => [$otp['message']]],
             ], 422);
         }
 
@@ -335,7 +376,7 @@ class RegisterController extends Controller
                     'peran' => 'Admin_Perusahaan',
                 ]);
 
-                // 5. Buat record PROFIL_PERUSAHAAN — dokumen_izin di public storage
+                // 5. Buat record PROFIL_PERUSAHAAN
                 $perusahaan = ProfilPerusahaan::create([
                     'id_pengguna' => $pengguna->id_pengguna,
                     'nama_perusahaan' => $request->nama_kafe,
@@ -350,7 +391,7 @@ class RegisterController extends Controller
                     'status_verifikasi' => 'Pending',
                 ]);
 
-                // 6. Buat record NIB — dokumen_nib di private storage
+                // 6. Buat record NIB
                 Nib::create([
                     'id_perusahaan' => $perusahaan->id_perusahaan,
                     'dokumen_nib' => $pathLocal,
@@ -413,6 +454,8 @@ class RegisterController extends Controller
             // Log notification failure but don't fail registration
             \Illuminate\Support\Facades\Log::error('CompanyRegistrationReceivedNotification failed: ' . $e->getMessage());
         }
+
+        RegistrationOtpController::hapusKode('perusahaan', (string) $request->email);
 
         // 7. Return response sukses
         return response()->json([

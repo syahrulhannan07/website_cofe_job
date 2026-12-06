@@ -45,6 +45,11 @@ const Daftar = () => {
     const [pesanSukses, setPesanSukses] = useState('');
     const [tokenTurnstile, setTokenTurnstile] = useState('');
     const turnstileRef = useRef(null);
+    const [langkahOtp, setLangkahOtp] = useState(false);
+    const [kodeOtp, setKodeOtp] = useState('');
+    const [sedangMengirimOtp, setSedangMengirimOtp] = useState(false);
+    const [cooldownOtp, setCooldownOtp] = useState(0);
+    const timerOtpRef = useRef(null);
 
     const navigate = useNavigate();
 
@@ -167,44 +172,39 @@ const Daftar = () => {
         };
     }, [peran, tagLokasi, percobaanLokasi]);
 
-    const menanganiDaftar = async (e) => {
-        e.preventDefault();
-        setSedangMemuat(true);
-        setPesanGalat('');
-        setPesanSukses('');
+    useEffect(() => {
+        if (cooldownOtp <= 0) return undefined;
+        timerOtpRef.current = window.setTimeout(() => setCooldownOtp((s) => s - 1), 1000);
+        return () => window.clearTimeout(timerOtpRef.current);
+    }, [cooldownOtp]);
 
-        // Validasi kata sandi
+    const resetOtpStep = () => {
+        setLangkahOtp(false);
+        setKodeOtp('');
+        setCooldownOtp(0);
+    };
+
+    const validasiFormDasar = () => {
         if (kataSandi !== konfirmasiKataSandi) {
             setPesanGalat('Kata sandi dan konfirmasi tidak cocok.');
-            setSedangMemuat(false);
-            return;
+            return false;
         }
-
         if (peran === 'Admin_Perusahaan' && (!alamatCafe.trim() || parseLocationCoordinates(alamatCafe).isCoordinate)) {
             setPesanGalat('Isi Alamat Kafe dengan alamat lengkap yang dapat dibaca (jalan, desa/kelurahan, dan kecamatan), bukan hanya koordinat peta.');
-            setSedangMemuat(false);
-            return;
+            return false;
         }
-
-        // VALIDASI BARU: Pastikan dokumen diunggah untuk perusahaan
         if (peran === 'Admin_Perusahaan' && !dokumen) {
             setPesanGalat('Dokumen Izin Usaha/NIB wajib diunggah untuk keperluan verifikasi.');
-            setSedangMemuat(false);
-            return;
+            return false;
         }
-
         if (peran === 'Admin_Perusahaan' && (mencariLokasi || !markerPos || !isWithinIndramayuSearchArea(markerPos))) {
             setPesanGalat('Tentukan titik lokasi kafe terlebih dahulu: pilih hasil pencarian atau klik peta di area Indramayu.');
-            setSedangMemuat(false);
-            return;
+            return false;
         }
+        return true;
+    };
 
-        if (!tokenTurnstile) {
-            setPesanGalat('Selesaikan verifikasi Cloudflare sebelum mendaftar.');
-            setSedangMemuat(false);
-            return;
-        }
-
+    const buildPayloadPendaftaran = () => {
         let endpoint;
         let payload;
         if (peran === 'Pelamar') {
@@ -216,6 +216,7 @@ const Daftar = () => {
                 konfirmasi_kata_sandi: konfirmasiKataSandi,
                 peran: peran,
                 turnstile_token: tokenTurnstile,
+                kode_otp: kodeOtp,
             };
         } else {
             endpoint = '/auth/register/perusahaan';
@@ -229,6 +230,7 @@ const Daftar = () => {
             payload.append('latitude', markerPos.lat);
             payload.append('longitude', markerPos.lng);
             payload.append('turnstile_token', tokenTurnstile);
+            payload.append('kode_otp', kodeOtp);
             if (dokumen) {
                 payload.append('dokumen_legalitas', dokumen);
             }
@@ -236,22 +238,72 @@ const Daftar = () => {
                 payload.append('foto_outlet', fotoOutlet);
             }
         }
+        return { endpoint, payload };
+    };
+
+    const kirimOtpPendaftaran = async () => {
+        if (!validasiFormDasar()) return;
+        setSedangMengirimOtp(true);
+        setPesanGalat('');
+        setPesanSukses('');
+        try {
+            const tipe = peran === 'Admin_Perusahaan' ? 'perusahaan' : 'pelamar';
+            const nama = peran === 'Admin_Perusahaan' ? (namaPengelola || namaCafe) : namaLengkap;
+            const res = await layananAutentikasi.kirimOtpRegistrasi({ email: surel, tipe, nama });
+            setLangkahOtp(true);
+            setKodeOtp('');
+            const sisa = res?.data?.kirim_ulang_detik ?? 60;
+            setCooldownOtp(Number(sisa));
+            setPesanSukses(res?.message || 'Kode OTP telah dikirim ke email Anda. Cek inbox/spam.');
+        } catch (error) {
+            console.error('OTP send error:', error);
+            if (error.response?.status === 422 && error.response?.data?.errors) {
+                const errors = error.response.data.errors;
+                const errorMessages = Object.values(errors).map((err) => err.join(', ')).join(' | ');
+                setPesanGalat(`Validasi gagal: ${errorMessages}`);
+            } else if (error.response?.status === 409) {
+                setPesanGalat(error.response?.data?.message || 'Email sudah digunakan.');
+            } else {
+                setPesanGalat(error.response?.data?.message || 'Gagal mengirim kode OTP. Silakan coba lagi.');
+            }
+        } finally {
+            setSedangMengirimOtp(false);
+        }
+    };
+
+    const menanganiDaftar = async (e) => {
+        e.preventDefault();
+        setPesanGalat('');
+        setPesanSukses('');
+
+        if (!langkahOtp) {
+            await kirimOtpPendaftaran();
+            return;
+        }
+
+        if (!/^\d{6}$/.test(kodeOtp.trim())) {
+            setPesanGalat('Masukkan kode OTP 6 digit yang dikirim ke email Anda.');
+            return;
+        }
+
+        setSedangMemuat(true);
+        const { endpoint, payload } = buildPayloadPendaftaran();
 
         try {
             await layananAutentikasi.daftar(payload, endpoint);
-
-            // UPDATED SUCCESS MESSAGE sesuai use case
-            setPesanSukses('Pendaftaran berhasil. Akun Anda sedang ditinjau oleh Super Admin. Harap tunggu persetujuan.');
+            setPesanSukses('Pendaftaran berhasil. Silakan masuk dengan akun Anda.');
             setTimeout(() => {
                 navigate('/masuk');
             }, 2000);
-
         } catch (error) {
             console.error('Registration error:', error);
             if (error.response?.status === 422 && error.response?.data?.errors) {
                 const errors = error.response.data.errors;
-                const errorMessages = Object.values(errors).map(err => err.join(', ')).join(' | ');
+                const errorMessages = Object.values(errors).map((err) => err.join(', ')).join(' | ');
                 setPesanGalat(`Validasi gagal: ${errorMessages}`);
+            } else if (error.response?.status === 409) {
+                setPesanGalat(error.response?.data?.message || 'Email sudah digunakan.');
+                resetOtpStep();
             } else {
                 setPesanGalat(error.response?.data?.message || 'Gagal mendaftar. Silakan coba lagi.');
             }
@@ -334,7 +386,7 @@ const Daftar = () => {
                         <div className="tab-seleksi-peran w-full h-[60px] bg-[#C69C6D] rounded-full flex p-[4px] items-center shadow-sm">
                             <button
                                 type="button"
-                                onClick={() => setPeran('Pelamar')}
+                                onClick={() => { setPeran('Pelamar'); resetOtpStep(); setPesanGalat(''); setPesanSukses(''); }}
                                 className={`tombol-tab flex-1 h-full rounded-full flex items-center justify-center transition-all ${
                                     peran === 'Pelamar' ? 'bg-white text-[#4B2E2B] shadow-sm' : 'text-[#4B2E2B] hover:bg-white/20'
                                 }`}
@@ -343,7 +395,7 @@ const Daftar = () => {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setPeran('Admin_Perusahaan')}
+                                onClick={() => { setPeran('Admin_Perusahaan'); resetOtpStep(); setPesanGalat(''); setPesanSukses(''); }}
                                 className={`tombol-tab flex-1 h-full rounded-full flex items-center justify-center transition-all ${
                                     peran === 'Admin_Perusahaan' ? 'bg-white text-[#4B2E2B] shadow-sm' : 'text-[#4B2E2B] hover:bg-white/20'
                                 }`}
@@ -678,10 +730,10 @@ const Daftar = () => {
                                 <div className="area-tombol pt-3">
                                     <button
                                         type="submit"
-                                        disabled={sedangMemuat || !tokenTurnstile || !turnstileSiteKey}
+                                        disabled={sedangMemuat || sedangMengirimOtp || !tokenTurnstile || !turnstileSiteKey}
                                         className="tombol-daftar w-full bg-[#C69C6D] h-[46px] text-[#4B2E2B] font-bold text-[16px] rounded-full hover:bg-[#b88c5d] transition-all shadow-md active:scale-[0.98] disabled:opacity-70 flex items-center justify-center"
                                     >
-                                        {sedangMemuat ? 'Memproses...' : 'Daftar'}
+                                        {sedangMengirimOtp ? 'Mengirim OTP...' : (sedangMemuat ? 'Memproses...' : (langkahOtp ? 'Verifikasi & Daftar' : 'Daftar'))}
                                     </button>
                                 </div>
                             </form>
@@ -725,3 +777,6 @@ const Daftar = () => {
 };
 
 export default Daftar;
+
+
+

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Auth\LoginRequest;
 use App\Services\V1\Auth\AuthService;
 use App\Services\V1\Auth\CloudflareTurnstileService;
+use App\Services\V1\Auth\FirebaseTokenService;
 use App\Traits\ApiResponse;
 use App\Traits\VerifiesTurnstile;
 use App\Models\Pengguna;
@@ -25,7 +26,8 @@ class LoginController extends Controller
      */
     public function __construct(
         protected AuthService $authService,
-        protected CloudflareTurnstileService $turnstileService
+        protected CloudflareTurnstileService $turnstileService,
+        protected FirebaseTokenService $firebaseTokenService
     ) {}
 
     /**
@@ -33,8 +35,19 @@ class LoginController extends Controller
      */
     public function login(LoginRequest $request)
     {
-        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
-            return $captchaError;
+        $turnstileToken = trim((string) $request->input('turnstile_token', ''));
+        if ($turnstileToken !== '') {
+            if ($captchaError = $this->turnstileError($turnstileToken, $this->turnstileService)) {
+                return $captchaError;
+            }
+        } elseif (!$request->boolean('skip_turnstile')) {
+            // Web tetap wajib turnstile; klien mobile mengirim skip_turnstile=true
+            // karena tidak dapat memuat widget Cloudflare Turnstile.
+            return $this->errorResponse(
+                'Verifikasi keamanan wajib diselesaikan.',
+                422,
+                ['turnstile_token' => ['Verifikasi Cloudflare wajib diselesaikan.']]
+            );
         }
 
         $hasil = $this->authService->prosesMasuk(
@@ -73,22 +86,59 @@ class LoginController extends Controller
             'nama_pengguna' => 'required|string',
             'email'         => 'required|email',
             'fcm_token'     => 'nullable|string',
-            'turnstile_token' => 'required|string|max:2048',
+            'turnstile_token' => 'nullable|string|max:2048',
+            'id_token'        => 'nullable|string|max:4096',
         ]);
 
-        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
-            return $captchaError;
+        // Klien web mengirim turnstile_token, klien native (mobile) mengirim
+        // Firebase ID token karena tidak dapat memuat widget Turnstile.
+        $turnstileToken = trim((string) $request->input('turnstile_token', ''));
+        $idToken = trim((string) $request->input('id_token', ''));
+
+        $verifiedEmail = null;
+        if ($idToken !== '') {
+            $verifiedEmail = $this->firebaseTokenService->emailFromIdToken($idToken);
+
+            if ($verifiedEmail === null) {
+                return $this->errorResponse(
+                    'Verifikasi akun Google gagal. Silakan masuk kembali.',
+                    422,
+                    ['id_token' => ['Token Google tidak valid atau sudah kedaluwarsa.']]
+                );
+            }
+
+            if (strcasecmp($verifiedEmail, (string) $request->email) !== 0) {
+                return $this->errorResponse(
+                    'Email akun Google tidak cocok dengan data yang dikirim.',
+                    422,
+                    ['email' => ['Email tidak cocok dengan akun Google.']]
+                );
+            }
+        }
+
+        if ($turnstileToken !== '') {
+            if ($captchaError = $this->turnstileError($turnstileToken, $this->turnstileService)) {
+                return $captchaError;
+            }
+        } elseif ($verifiedEmail === null) {
+            return $this->errorResponse(
+                'Verifikasi keamanan wajib diselesaikan.',
+                422,
+                ['turnstile_token' => ['The turnstile token field is required.']]
+            );
         }
 
         try {
-            // 1. Cek apakah email pengguna sudah terdaftar di database
-            $user = Pengguna::where('email', $request->email)->first();
+            // 1. Cek apakah email pengguna sudah terdaftar di database.
+            // Email dari Firebase ID token yang terverifikasi selalu diutamakan.
+            $email = $verifiedEmail ?? $request->email;
+            $user = Pengguna::where('email', $email)->first();
 
             if (!$user) {
                 // 2. Jika BELUM terdaftar, buat data baru
                 $user = Pengguna::create([
                     'nama_pengguna' => $request->nama_pengguna,
-                    'email'         => $request->email,
+                    'email'         => $email,
                     'kata_sandi'    => Hash::make(Str::random(16)), // Diisi string acak
                     'peran'         => 'Pelamar', // Otomatis diset sebagai Pelamar
                     'status_akun'   => 'Aktif',
