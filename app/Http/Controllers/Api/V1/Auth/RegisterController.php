@@ -16,9 +16,17 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
 use App\Enums\StatusScreening;
+use App\Services\V1\Auth\CloudflareTurnstileService;
+use App\Traits\VerifiesTurnstile;
 
 class RegisterController extends Controller
 {
+    use VerifiesTurnstile;
+
+    public function __construct(
+        protected CloudflareTurnstileService $turnstileService
+    ) {}
+
     public function daftarPelamar(Request $request)
     {
         // 1. Validasi input
@@ -27,6 +35,9 @@ class RegisterController extends Controller
             'email' => 'required|string|email|max:255',
             'kata_sandi' => 'required|string|min:8',
             'konfirmasi_kata_sandi' => 'required|same:kata_sandi',
+            'turnstile_token' => 'required|string|max:2048',
+        ], [
+            'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
         ]);
 
         if ($validator->fails()) {
@@ -35,6 +46,10 @@ class RegisterController extends Controller
                 'message' => 'Validasi gagal',
                 'errors' => $validator->errors()
             ], 422);
+        }
+
+        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
+            return $captchaError;
         }
 
         // 2. Cek apakah email sudah terdaftar (return 409 sesuai permintaan)
@@ -113,6 +128,9 @@ class RegisterController extends Controller
             'latitude' => 'nullable|required_with:longitude|numeric|between:-90,90',
             'longitude' => 'nullable|required_with:latitude|numeric|between:-180,180',
             'dokumen_izin' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'turnstile_token' => 'required|string|max:2048',
+        ], [
+            'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
         ]);
 
         if ($validator->fails()) {
@@ -121,6 +139,10 @@ class RegisterController extends Controller
                 'message' => 'Validasi gagal',
                 'errors' => $validator->errors()
             ], 422);
+        }
+
+        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
+            return $captchaError;
         }
 
         // 2. Cek email unik
@@ -214,6 +236,7 @@ class RegisterController extends Controller
             'deskripsi' => 'nullable|string',
             'dokumen_legalitas' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120',
             'foto_outlet' => 'nullable|file|mimes:jpg,jpeg,png|max:5120',
+            'turnstile_token' => 'required|string|max:2048',
 
         ], [
             'required' => ':attribute wajib diisi.',
@@ -233,6 +256,7 @@ class RegisterController extends Controller
             'dokumen_legalitas.max' => 'Ukuran dokumen maksimal 5MB',
             'foto_outlet.mimes' => 'Format foto outlet tidak valid (JPG/JPEG/PNG).',
             'foto_outlet.max' => 'Ukuran foto outlet maksimal 5MB',
+            'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
 
         ], [
             'nama_kafe' => 'Nama kafe',
@@ -246,6 +270,7 @@ class RegisterController extends Controller
             'deskripsi' => 'Deskripsi',
             'dokumen_legalitas' => 'Dokumen legalitas',
             'foto_outlet' => 'Foto outlet',
+            'turnstile_token' => 'Verifikasi Cloudflare',
 
         ]);
 
@@ -255,6 +280,10 @@ class RegisterController extends Controller
                 'message' => $validator->errors()->first(),
                 'errors' => $validator->errors()
             ], 422);
+        }
+
+        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
+            return $captchaError;
         }
 
         // 2. Cek email unik

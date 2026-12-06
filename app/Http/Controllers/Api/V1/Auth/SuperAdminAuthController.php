@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\Pengguna;
+use App\Services\V1\Auth\CloudflareTurnstileService;
 use App\Traits\ApiResponse;
+use App\Traits\VerifiesTurnstile;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -12,6 +14,11 @@ use Illuminate\Support\Facades\Validator;
 class SuperAdminAuthController extends Controller
 {
     use ApiResponse;
+    use VerifiesTurnstile;
+
+    public function __construct(
+        protected CloudflareTurnstileService $turnstileService
+    ) {}
 
     /**
      * Menangani proses login khusus untuk Super Admin (UC-10).
@@ -19,14 +26,21 @@ class SuperAdminAuthController extends Controller
      */
     public function login(Request $request)
     {
-        // [UPDATE LOGIC] - Validasi input username/email dan kata_sandi
+        // [UPDATE LOGIC] - Validasi input username/email, kata_sandi, dan turnstile_token
         $validator = Validator::make($request->all(), [
-            'username_email' => 'required|string',
-            'kata_sandi'     => 'required|string',
+            'username_email'  => 'required|string',
+            'kata_sandi'      => 'required|string',
+            'turnstile_token' => 'required|string|max:2048',
+        ], [
+            'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
         ]);
 
         if ($validator->fails()) {
             return $this->errorResponse('Validasi gagal', 422, $validator->errors());
+        }
+
+        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
+            return $captchaError;
         }
 
         // [UPDATE LOGIC] - Cari pengguna berdasarkan email atau nama_pengguna

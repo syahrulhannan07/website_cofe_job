@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useRef, useState } from 'react';
+import TurnstileWidget, { turnstileSiteKey } from '../../../komponen/umum/TurnstileWidget';
 import layananAutentikasi from '../../../layanan/layananAutentikasi';
 
 /**
@@ -13,7 +13,13 @@ const HalamanLoginSuperAdmin = () => {
     const [tampilkanKataSandi, setTampilkanKataSandi] = useState(false);
     const [pesanError, setPesanError] = useState('');
     const [sedangMemuat, setSedangMemuat] = useState(false);
-    const navigate = useNavigate();
+    const [tokenTurnstile, setTokenTurnstile] = useState('');
+    const turnstileRef = useRef(null);
+
+    const resetTurnstile = () => {
+        setTokenTurnstile('');
+        turnstileRef.current?.reset();
+    };
 
     const ubahInput = (e) => {
         const { id, value } = e.target;
@@ -30,14 +36,20 @@ const HalamanLoginSuperAdmin = () => {
             return;
         }
 
+        if (!tokenTurnstile) {
+            setPesanError('Selesaikan verifikasi Cloudflare sebelum masuk.');
+            return;
+        }
+
         setSedangMemuat(true);
         setPesanError('');
 
         try {
-            // [UPDATE LOGIC] - Panggil API masukSuperAdmin yang mengirim username_email & kata_sandi
+            // [UPDATE LOGIC] - Panggil API masukSuperAdmin yang mengirim username_email, kata_sandi, dan turnstile_token
             const respons = await layananAutentikasi.masukSuperAdmin({
                 username_email: formLogin.email,
-                kata_sandi: formLogin.password
+                kata_sandi: formLogin.password,
+                turnstile_token: tokenTurnstile,
             });
 
             if (respons.data && respons.data.token) {
@@ -54,8 +66,10 @@ const HalamanLoginSuperAdmin = () => {
             if (error.response?.status === 401) {
                 setPesanError('Username atau password salah');
             } else {
-                setPesanError(error.response?.data?.message || 'Terjadi kesalahan. Silakan coba lagi.');
+                const detailTurnstile = error.response?.data?.errors?.turnstile_token?.[0];
+                setPesanError(detailTurnstile || error.response?.data?.message || 'Terjadi kesalahan. Silakan coba lagi.');
             }
+            resetTurnstile();
         } finally {
             // [UPDATE LOGIC]
             if (window.location.pathname === '/auth/portal-pusat/login') {
@@ -164,10 +178,15 @@ const HalamanLoginSuperAdmin = () => {
                                     </div>
                                 </div>
 
-                                <div className="area-tombol pt-6">
+                                <TurnstileWidget
+                                    turnstileRef={turnstileRef}
+                                    onTokenChange={setTokenTurnstile}
+                                />
+
+                                <div className="area-tombol pt-3">
                                     <button
                                         type="submit"
-                                        disabled={sedangMemuat}
+                                        disabled={sedangMemuat || !tokenTurnstile || !turnstileSiteKey}
                                         className="tombol-masuk w-full bg-[#C69C6D] h-[46px] text-[#4B2E2B] font-bold text-[16px] rounded-[50px] hover:bg-[#b88c5d] transition-all shadow-md active:scale-[0.98] disabled:opacity-70 flex items-center justify-center"
                                     >
                                         {sedangMemuat ? 'Memverifikasi...' : 'Masuk Panel'}

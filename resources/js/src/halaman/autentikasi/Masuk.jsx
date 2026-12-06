@@ -1,11 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Turnstile } from '@marsidev/react-turnstile';
 import Navbar from '../../komponen/umum/Navbar';
+import TurnstileWidget, { turnstileSiteKey } from '../../komponen/umum/TurnstileWidget';
 import layananAutentikasi from '../../layanan/layananAutentikasi';
 import { masukDenganGoogle } from '../../layanan/firebase';
-
-const turnstileSiteKey = import.meta.env.VITE_CLOUDFLARE_TURNSTILE_SITE_KEY;
 
 const Masuk = () => {
     const [surel, setSurel] = useState('');
@@ -15,7 +13,6 @@ const Masuk = () => {
     const [sedangMemuatGoogle, setSedangMemuatGoogle] = useState(false);
     const [pesanGalat, setPesanGalat] = useState('');
     const [tokenTurnstile, setTokenTurnstile] = useState('');
-    const [pesanTurnstile, setPesanTurnstile] = useState('');
     const turnstileRef = useRef(null);
     const navigate = useNavigate();
 
@@ -241,37 +238,10 @@ const Masuk = () => {
                                     </div>
                                 </div>
 
-                                <div className="grup-input">
-                                    <p className="label-input block text-[15px] text-[#4B2E2B] font-semibold mb-2">
-                                        Verifikasi keamanan
-                                    </p>
-                                    {turnstileSiteKey ? (
-                                        <Turnstile
-                                            ref={turnstileRef}
-                                            siteKey={turnstileSiteKey}
-                                            options={{ theme: 'auto' }}
-                                            onSuccess={(token) => {
-                                                setTokenTurnstile(token);
-                                                setPesanTurnstile('');
-                                            }}
-                                            onExpire={() => {
-                                                setTokenTurnstile('');
-                                                setPesanTurnstile('Verifikasi kedaluwarsa. Selesaikan CAPTCHA kembali.');
-                                            }}
-                                            onError={() => {
-                                                setTokenTurnstile('');
-                                                setPesanTurnstile('CAPTCHA Cloudflare gagal dimuat. Coba muat ulang halaman.');
-                                            }}
-                                        />
-                                    ) : (
-                                        <p className="text-sm text-red-700" role="alert">
-                                            Cloudflare Turnstile belum dikonfigurasi. Isi site key di file .env.
-                                        </p>
-                                    )}
-                                    {pesanTurnstile && (
-                                        <p className="mt-2 text-sm text-red-700" role="alert">{pesanTurnstile}</p>
-                                    )}
-                                </div>
+                                <TurnstileWidget
+                                    turnstileRef={turnstileRef}
+                                    onTokenChange={setTokenTurnstile}
+                                />
 
                                 {/* Lupa Password & Daftar Links */}
                                 <div className="area-navigasi-bawah flex items-center justify-between mt-1">

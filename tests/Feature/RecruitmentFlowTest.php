@@ -159,6 +159,7 @@ class RecruitmentFlowTest extends TestCase
         $superAdminLogin = $this->postJson('/api/v1/auth/portal-pusat/login', [
             'username_email' => 'ramadhansanjaya18@gmail.com',
             'kata_sandi' => 'cofe-job-sprama',
+            'turnstile_token' => 'turnstile-test-token',
         ]);
         $superAdminLogin->assertStatus(200);
         $superAdminToken = $superAdminLogin->json('data.token');
@@ -573,6 +574,7 @@ class RecruitmentFlowTest extends TestCase
             'deskripsi' => 'Test cafe for NIB registration',
             'dokumen_legalitas' => $file,
             'foto_outlet' => UploadedFile::fake()->image('outlet.jpg'),
+            'turnstile_token' => 'turnstile-test-token',
         ]);
 
         $response->assertStatus(201);
@@ -643,6 +645,7 @@ class RecruitmentFlowTest extends TestCase
             'latitude' => -6.123,
             'longitude' => 106.456,
             'dokumen_legalitas' => $file,
+            'turnstile_token' => 'turnstile-test-token',
         ]);
 
         $response->assertStatus(422);
@@ -713,6 +716,7 @@ class RecruitmentFlowTest extends TestCase
             'longitude' => 106.456,
             'deskripsi' => 'Test cafe for NIB creation failure',
             'dokumen_legalitas' => $file,
+            'turnstile_token' => 'turnstile-test-token',
         ]);
 
         // Remove observer after test (not strictly needed due to RefreshDatabase, but good practice)

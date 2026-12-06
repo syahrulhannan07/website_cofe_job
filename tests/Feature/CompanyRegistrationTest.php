@@ -23,6 +23,7 @@ class CompanyRegistrationTest extends TestCase
     use RefreshDatabase;
 
     private const ROUTE = '/api/v1/auth/register/perusahaan';
+    private const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
     protected function setUp(): void
     {
@@ -33,7 +34,11 @@ class CompanyRegistrationTest extends TestCase
         Storage::fake('local');
         Event::fake([CompanyRegistered::class]);
         Notification::fake();
+        config(['services.cloudflare.turnstile.secret_key' => 'turnstile-test-secret']);
         Http::preventStrayRequests();
+        Http::fake([
+            self::TURNSTILE_VERIFY_URL => Http::response(['success' => true]),
+        ]);
     }
 
     public function test_registration_persists_document_and_atomic_records(): void
@@ -60,7 +65,7 @@ class CompanyRegistrationTest extends TestCase
         $this->assertCount(1, Storage::disk('local')->allFiles());
         Event::assertDispatched(CompanyRegistered::class);
         Notification::assertSentTo($user, \App\Notifications\CompanyRegistrationReceivedNotification::class);
-        Http::assertNothingSent();
+        Http::assertNotSent(fn ($request) => $request->url() !== self::TURNSTILE_VERIFY_URL);
     }
 
 
@@ -250,7 +255,7 @@ class CompanyRegistrationTest extends TestCase
             $this->assertSame($initialTransactionLevel, $eventTransactionLevel);
             Notification::assertSentTo(Pengguna::sole(), \App\Notifications\CompanyRegistrationReceivedNotification::class);
         }
-        Http::assertNothingSent();
+        Http::assertNotSent(fn ($request) => $request->url() !== self::TURNSTILE_VERIFY_URL);
     }
 
     public static function notificationFailures(): array
@@ -266,7 +271,7 @@ class CompanyRegistrationTest extends TestCase
         $this->assertSame($remainingFiles, Storage::disk('local')->allFiles());
         Event::assertNotDispatched(CompanyRegistered::class);
         Notification::assertNothingSent();
-        Http::assertNothingSent();
+        Http::assertNotSent(fn ($request) => $request->url() !== self::TURNSTILE_VERIFY_URL);
     }
 
     private function payload(): array
@@ -279,6 +284,7 @@ class CompanyRegistrationTest extends TestCase
             'konfirmasi_kata_sandi' => 'password123',
             'alamat' => 'Jalan Uji No. 10, Indramayu',
             'dokumen_legalitas' => UploadedFile::fake()->create('legalitas.pdf', 10, 'application/pdf'),
+            'turnstile_token' => 'turnstile-test-token',
         ];
     }
 }

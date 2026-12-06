@@ -7,8 +7,8 @@ use App\Http\Requests\V1\Auth\LoginRequest;
 use App\Services\V1\Auth\AuthService;
 use App\Services\V1\Auth\CloudflareTurnstileService;
 use App\Traits\ApiResponse;
+use App\Traits\VerifiesTurnstile;
 use App\Models\Pengguna;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -18,6 +18,7 @@ use App\Models\ProfilPelamar;
 class LoginController extends Controller
 {
     use ApiResponse;
+    use VerifiesTurnstile;
 
     /**
      * Injeksi AuthService melalui konstruktor.
@@ -32,7 +33,7 @@ class LoginController extends Controller
      */
     public function login(LoginRequest $request)
     {
-        if ($captchaError = $this->turnstileError($request->turnstile_token)) {
+        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
             return $captchaError;
         }
 
@@ -75,7 +76,7 @@ class LoginController extends Controller
             'turnstile_token' => 'required|string|max:2048',
         ]);
 
-        if ($captchaError = $this->turnstileError($request->turnstile_token)) {
+        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
             return $captchaError;
         }
 
@@ -147,27 +148,5 @@ class LoginController extends Controller
                 'error'   => $e->getMessage()
             ], 500);
         }
-    }
-
-    private function turnstileError(string $token): ?JsonResponse
-    {
-        $verified = $this->turnstileService->verify($token);
-
-        if ($verified === null) {
-            return $this->errorResponse(
-                'Layanan verifikasi Cloudflare sedang tidak tersedia. Silakan coba lagi.',
-                503
-            );
-        }
-
-        if (!$verified) {
-            return $this->errorResponse(
-                'Verifikasi CAPTCHA gagal. Silakan selesaikan kembali.',
-                422,
-                ['turnstile_token' => ['Token Cloudflare tidak valid atau sudah kedaluwarsa.']]
-            );
-        }
-
-        return null;
     }
 }
