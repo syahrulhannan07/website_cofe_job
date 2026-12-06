@@ -168,6 +168,7 @@ Route::prefix('v1')->group(function () {
         Route::prefix('verifikasi')->group(function () {
             Route::get('/statistik', [VerifikasiPerusahaanController::class, 'statistik']); // Statistik kartu metrik
             Route::get('/', [VerifikasiPerusahaanController::class, 'index']);
+            Route::get('/{id}', [VerifikasiPerusahaanController::class, 'detail']);
             Route::put('/{id}/setuju', [VerifikasiPerusahaanController::class, 'approve']);
             Route::put('/{id}/tolak', [VerifikasiPerusahaanController::class, 'reject']);
         });

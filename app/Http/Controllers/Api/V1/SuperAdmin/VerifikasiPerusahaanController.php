@@ -4,10 +4,8 @@ namespace App\Http\Controllers\Api\V1\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ProfilPerusahaan;
-use App\Mail\PersetujuanPerusahaanMail;
-use App\Mail\PenolakanPerusahaanMail;
+use App\Events\CompanyVerificationStatusChanged;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
@@ -72,6 +70,45 @@ class VerifikasiPerusahaanController extends Controller
     }
 
     /**
+     * Detail satu perusahaan untuk verifikasi.
+     */
+    public function detail($id)
+    {
+        $perusahaan = ProfilPerusahaan::with(['pengguna', 'nib'])->find($id);
+
+        if (!$perusahaan) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Profil perusahaan tidak ditemukan'
+            ], 404);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'data'   => [
+                'id_perusahaan'         => $perusahaan->id_perusahaan,
+                'nama_perusahaan'       => $perusahaan->nama_perusahaan,
+                'email_admin'           => $perusahaan->pengguna?->email,
+                'alamat'                => $perusahaan->alamat_perusahaan,
+                'dibuat_pada'           => $perusahaan->created_at?->toDateTimeString(),
+                'dokumen_legalitas_url' => $perusahaan->dokumen_legalitas ? asset('storage/' . $perusahaan->dokumen_legalitas) : null,
+                'dokumen_izin_url'      => $perusahaan->dokumen_izin ? asset('storage/' . $perusahaan->dokumen_izin) : null,
+                'logo_url'              => $perusahaan->logo_perusahaan ? asset('storage/' . $perusahaan->logo_perusahaan) : null,
+                'foto_outlet_url'       => $perusahaan->foto_outlet ? asset('storage/' . $perusahaan->foto_outlet) : null,
+                'status_verifikasi'     => $perusahaan->status_verifikasi,
+                'alasan_penolakan'      => $perusahaan->alasan_penolakan,
+                'nib'                   => $perusahaan->nib ? [
+                    'id_nib'               => $perusahaan->nib->id_nib,
+                    'nomor_nib'            => $perusahaan->nib->nomor_nib,
+                    'dokumen_nib'          => $perusahaan->nib->dokumen_nib,
+                    'status_screening'     => $perusahaan->nib->status_screening?->value,
+                    'diperiksa_pada'       => $perusahaan->nib->diperiksa_pada?->toIso8601String(),
+                ] : null,
+            ]
+        ], 200);
+    }
+
+    /**
      * Setujui pendaftaran akun kafe.
      */
     public function approve($id)
@@ -88,6 +125,7 @@ class VerifikasiPerusahaanController extends Controller
 
         // Ubah status_verifikasi menjadi 'Diterima'
         $perusahaan->status_verifikasi = 'Diterima';
+        $perusahaan->alasan_penolakan = null;
         $perusahaan->save();
 
         // Ubah status_akun pengguna terkait menjadi 'Aktif'
@@ -97,7 +135,7 @@ class VerifikasiPerusahaanController extends Controller
         }
 
         // Dispatch CompanyVerificationStatusChanged event
-        event(new \App\Events\CompanyVerificationStatusChanged($perusahaan, 'Diterima'));
+        event(new CompanyVerificationStatusChanged($perusahaan, 'Diterima'));
 
         return response()->json([
             'status' => 'success',
@@ -141,7 +179,7 @@ class VerifikasiPerusahaanController extends Controller
         $perusahaan->save();
 
         // Dispatch CompanyVerificationStatusChanged event
-        event(new \App\Events\CompanyVerificationStatusChanged($perusahaan, 'Ditolak', $request->alasan));
+        event(new CompanyVerificationStatusChanged($perusahaan, 'Ditolak', $request->alasan));
 
         return response()->json([
             'status' => 'success',

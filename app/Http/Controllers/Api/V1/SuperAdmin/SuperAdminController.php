@@ -7,6 +7,7 @@ use App\Models\Lamaran;
 use App\Models\Lowongan;
 use App\Models\ProfilPelamar;
 use App\Models\ProfilPerusahaan;
+use App\Events\CompanyVerificationStatusChanged;
 use App\Repositories\V1\PenggunaRepository;
 use App\Repositories\V1\SuperAdmin\PerusahaanRepository;
 use App\Services\NotifikasiService;
@@ -84,7 +85,7 @@ class SuperAdminController extends Controller
             $p->pengguna->save();
         }
 
-        event(new \App\Events\CompanyVerificationStatusChanged($p, 'Diterima'));
+        event(new CompanyVerificationStatusChanged($p, 'Diterima'));
 
         return $this->successResponse(null, 'Akun kafe berhasil diverifikasi');
     }
@@ -99,7 +100,7 @@ class SuperAdminController extends Controller
 
         $this->perusahaanRepo->updateStatus($p, 'Ditolak', $request->alasan);
 
-        event(new \App\Events\CompanyVerificationStatusChanged($p, 'Ditolak', $request->alasan));
+        event(new CompanyVerificationStatusChanged($p, 'Ditolak', $request->alasan));
 
         return $this->successResponse(null, 'Pendaftaran kafe telah ditolak');
     }
