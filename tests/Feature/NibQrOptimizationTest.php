@@ -143,7 +143,6 @@ class NibQrOptimizationTest extends TestCase
 
         $callsLog = $this->tempDir.DIRECTORY_SEPARATOR.'pdfimages_calls.log';
 
-        $pdfimagesScript = $this->tempDir.DIRECTORY_SEPARATOR.'fake_pdfimages.php';
         $pdfimagesPhp = <<<'PHP'
 <?php
 $args = array_slice($argv, 1);
@@ -168,25 +167,11 @@ $outFile = sprintf('%s-%03d-000.png', $prefix, $page);
 file_put_contents($outFile, 'fake-png');
 exit(0);
 PHP;
-        file_put_contents($pdfimagesScript, $pdfimagesPhp);
 
-        $zbarScript = $this->tempDir.DIRECTORY_SEPARATOR.'fake_zbar.php';
-        file_put_contents($zbarScript, "<?php\necho \"https://oss.go.id/verify/page1\\n\";\nexit(0);\n");
-
-        if (PHP_OS_FAMILY === 'Windows') {
-            $pdfimagesBin = $this->tempDir.DIRECTORY_SEPARATOR.'fake_pdfimages.bat';
-            file_put_contents($pdfimagesBin, "@echo off\r\nset FAKE_PDFIMAGES_LOG=$callsLog\r\n\"".PHP_BINARY."\" \"$pdfimagesScript\" %*\r\n");
-
-            $zbarBin = $this->tempDir.DIRECTORY_SEPARATOR.'fake_zbar.bat';
-            file_put_contents($zbarBin, "@echo off\r\n\"".PHP_BINARY."\" \"$zbarScript\" %*\r\n");
-        } else {
-            @chmod($pdfimagesScript, 0755);
-            @chmod($zbarScript, 0755);
-            $pdfimagesBin = $this->tempDir.DIRECTORY_SEPARATOR.'fake_pdfimages.sh';
-            file_put_contents($pdfimagesBin, "#!/bin/sh\nFAKE_PDFIMAGES_LOG=\"$callsLog\" \"".PHP_BINARY."\" \"$pdfimagesScript\" \"$@\"\n");
-            @chmod($pdfimagesBin, 0755);
-            $zbarBin = $zbarScript;
-        }
+        $pdfimagesBin = $this->createFakeBinary('fake_pdfimages', $pdfimagesPhp, [
+            'FAKE_PDFIMAGES_LOG' => $callsLog,
+        ]);
+        $zbarBin = $this->createFakeBinary('fake_zbar', "<?php\necho \"https://oss.go.id/verify/page1\\n\";\nexit(0);\n");
 
         Config::set('nib.pdfimages_path', $pdfimagesBin);
         Config::set('nib.zbarimg_path', $zbarBin);
@@ -215,16 +200,7 @@ PHP;
         $this->tempDir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'nib_opt_'.uniqid('', true);
         mkdir($this->tempDir, 0777, true);
 
-        $zbarScript = $this->tempDir.DIRECTORY_SEPARATOR.'fake_zbar_miss.php';
-        file_put_contents($zbarScript, "<?php\nexit(4);\n");
-
-        if (PHP_OS_FAMILY === 'Windows') {
-            $zbarBin = $this->tempDir.DIRECTORY_SEPARATOR.'fake_zbar_miss.bat';
-            file_put_contents($zbarBin, "@echo off\r\n\"".PHP_BINARY."\" \"$zbarScript\" %*\r\n");
-        } else {
-            @chmod($zbarScript, 0755);
-            $zbarBin = $zbarScript;
-        }
+        $zbarBin = $this->createFakeBinary('fake_zbar_miss', "<?php\nexit(4);\n");
 
         Config::set('nib.zbarimg_path', $zbarBin);
         Config::set('nib.qr_zxing_fallback_when_zbar', false);
@@ -304,5 +280,37 @@ PHP;
         $this->assertCount(1, $calls);
         $this->assertStringContainsString('emb-001-000.png', $calls[0]);
         $this->assertStringContainsString('emb-001-001.png', $calls[0]);
+    }
+
+    /**
+     * Buat wrapper executable lintas OS (Windows .bat / Linux #!/bin/sh) untuk skrip PHP palsu.
+     *
+     * @param  array<string, string>  $env
+     */
+    private function createFakeBinary(string $name, string $phpCode, array $env = []): string
+    {
+        $scriptPath = $this->tempDir.DIRECTORY_SEPARATOR.$name.'.php';
+        file_put_contents($scriptPath, $phpCode);
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $envLines = '';
+            foreach ($env as $key => $val) {
+                $envLines .= "set $key=$val\r\n";
+            }
+            $binPath = $this->tempDir.DIRECTORY_SEPARATOR.$name.'.bat';
+            file_put_contents($binPath, "@echo off\r\n{$envLines}\"".PHP_BINARY."\" \"$scriptPath\" %*\r\n");
+
+            return $binPath;
+        }
+
+        $envPrefix = '';
+        foreach ($env as $key => $val) {
+            $envPrefix .= $key.'="'.str_replace('"', '\\"', $val).'" ';
+        }
+        $binPath = $this->tempDir.DIRECTORY_SEPARATOR.$name.'.sh';
+        file_put_contents($binPath, "#!/bin/sh\n{$envPrefix}\"".PHP_BINARY."\" \"$scriptPath\" \"$@\"\n");
+        @chmod($binPath, 0755);
+
+        return $binPath;
     }
 }
