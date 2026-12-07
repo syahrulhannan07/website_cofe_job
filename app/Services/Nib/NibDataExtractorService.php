@@ -146,6 +146,23 @@ class NibDataExtractorService
             );
         }
 
+        $ownsContext = !NibDocumentContext::has($id_nib);
+        if ($ownsContext) {
+            NibDocumentContext::begin($id_nib, $nib);
+        }
+
+        try {
+            return $this->extractWithContext($nib, $profilPerusahaan, $startedAtTotal);
+        } finally {
+            if ($ownsContext) {
+                NibDocumentContext::end($id_nib);
+            }
+        }
+    }
+
+    private function extractWithContext(Nib $nib, ?ProfilPerusahaan $profilPerusahaan, int|float $startedAtTotal): array
+    {
+
         $path = $nib->dokumen_nib ?? null;
 
         if (!$path) {
@@ -174,17 +191,19 @@ class NibDataExtractorService
 
         if ($pdfResult['status'] === NibPdfExtractorService::STATUS_TEXT_EXTRACTED) {
             $pdfPages = $pdfResult['pages'] ?? [];
-            $hasEmptyPages = false;
+            $emptyPages = [];
 
             foreach ($pdfPages as $page) {
                 if (trim($page['text'] ?? '') === '') {
-                    $hasEmptyPages = true;
-                    break;
+                    $emptyPages[] = (int) ($page['page'] ?? 0);
                 }
             }
 
-            if ($hasEmptyPages) {
-                // Ada halaman kosong, jalankan OCR untuk fallback
+            $emptyPages = array_values(array_filter($emptyPages, fn (int $p) => $p > 0));
+
+            if (count($emptyPages) > 0) {
+                NibDocumentContext::set($nib->id_nib, 'ocr_target_pages', $emptyPages);
+                // Ada halaman kosong, jalankan OCR selektif untuk halaman kosong saja
                 $ocrResult = $this->runOcrTimed($nib);
 
                 if ($ocrResult['status'] === NibOcrService::STATUS_OCR_COMPLETED) {

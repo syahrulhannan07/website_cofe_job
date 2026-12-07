@@ -5,6 +5,7 @@ namespace App\Services\Nib;
 use App\Models\Nib;
 use Illuminate\Support\Facades\Storage;
 use Smalot\PdfParser\Parser;
+use Symfony\Component\Process\Process;
 
 /**
  * Ekstraksi teks dari dokumen NIB (PDF digital) yang disimpan di private storage.
@@ -53,8 +54,8 @@ class NibPdfExtractorService
      */
     public function extract(string $id_nib): array
     {
-        // Ambil record NIB dari database (tidak menerima path file sembarang)
-        $nib = Nib::where('id_nib', $id_nib)->first();
+        // Ambil record NIB dari konteks atau database (tidak menerima path file sembarang)
+        $nib = NibDocumentContext::get($id_nib, 'nib') ?? Nib::where('id_nib', $id_nib)->first();
 
         if (!$nib) {
             return $this->failedResult('Record NIB tidak ditemukan.');
@@ -66,27 +67,38 @@ class NibPdfExtractorService
             return $this->failedResult('Dokumen NIB tidak tersedia.');
         }
 
-        // Validasi file ada di private storage
-        if (!Storage::disk(self::STORAGE_DISK)->exists($path)) {
-            return $this->failedResult('Berkas dokumen NIB tidak ditemukan di private storage.');
-        }
+        $fileContents = NibDocumentContext::get($id_nib, 'file_contents');
+        if ($fileContents === null) {
+            // Validasi file ada di private storage
+            if (!Storage::disk(self::STORAGE_DISK)->exists($path)) {
+                return $this->failedResult('Berkas dokumen NIB tidak ditemukan di private storage.');
+            }
 
-        // Validasi ukuran file
-        $fileSize = Storage::disk(self::STORAGE_DISK)->size($path);
-        if ($fileSize === false || $fileSize > self::MAX_FILE_SIZE_BYTES) {
-            return $this->failedResult('File terlalu besar untuk diproses.');
-        }
+            // Validasi ukuran file
+            $fileSize = Storage::disk(self::STORAGE_DISK)->size($path);
+            if ($fileSize === false || $fileSize > self::MAX_FILE_SIZE_BYTES) {
+                return $this->failedResult('File terlalu besar untuk diproses.');
+            }
 
-        // Baca isi file
-        $fileContents = Storage::disk(self::STORAGE_DISK)->get($path);
+            // Baca isi file
+            $fileContents = Storage::disk(self::STORAGE_DISK)->get($path);
 
-        if ($fileContents === false) {
-            return $this->failedResult('Gagal membaca berkas dari private storage.');
+            if ($fileContents === false) {
+                return $this->failedResult('Gagal membaca berkas dari private storage.');
+            }
+
+            NibDocumentContext::set($id_nib, 'file_contents', $fileContents);
         }
 
         // Validasi header PDF
         if (! $this->isValidPdfHeader($fileContents)) {
             return $this->invalidPdfResult('File bukan PDF yang didukung.');
+        }
+
+        // Jalur cepat: Poppler pdftotext (~10-40 ms) jika tersedia, fallback ke Smalot\PdfParser.
+        $nativeResult = $this->extractWithPdftotext($id_nib, $fileContents);
+        if ($nativeResult !== null) {
+            return $nativeResult;
         }
 
         // Ekstrak teks menggunakan Smalot PdfParser
@@ -159,6 +171,128 @@ class NibPdfExtractorService
 
             return $this->failedResult('Gagal mengekstrak teks dari PDF.');
         }
+    }
+
+    /**
+     * Ekstrak teks cepat menggunakan Poppler `pdftotext` (~10-40 ms).
+     * Mengembalikan null jika binary tidak tersedia atau gagal sehingga
+     * pemanggil otomatis fallback ke Smalot\PdfParser.
+     */
+    private function extractWithPdftotext(string $idNib, string $fileContents): ?array
+    {
+        $pdftotextBin = $this->resolvePdftotextBinary();
+        if (! NibDocumentContext::binaryAvailable($pdftotextBin)) {
+            return null;
+        }
+
+        $tempFile = null;
+
+        try {
+            $sharedDir = NibDocumentContext::getOrCreateTempDir($idNib);
+            if ($sharedDir !== null) {
+                $pdfPath = NibDocumentContext::get($idNib, 'pdf_path');
+                if (! is_string($pdfPath) || ! is_file($pdfPath)) {
+                    $pdfPath = $sharedDir . DIRECTORY_SEPARATOR . 'source.pdf';
+                    file_put_contents($pdfPath, $fileContents);
+                    NibDocumentContext::set($idNib, 'pdf_path', $pdfPath);
+                }
+            } else {
+                $tempFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nib_txt_' . uniqid('', true) . '.pdf';
+                file_put_contents($tempFile, $fileContents);
+                $pdfPath = $tempFile;
+            }
+
+            $process = new Process([
+                $pdftotextBin,
+                '-layout',
+                '-enc', 'UTF-8',
+                $pdfPath,
+                '-',
+            ]);
+            $process->setTimeout(30);
+            $process->run();
+
+            if (! $process->isSuccessful()) {
+                return null;
+            }
+
+            $output = $process->getOutput();
+            $rawPages = explode("\f", $output);
+            if (count($rawPages) > 1 && end($rawPages) === '') {
+                array_pop($rawPages);
+            }
+
+            $pageCount = count($rawPages);
+            if ($pageCount === 0) {
+                return null;
+            }
+
+            if ($pageCount > self::MAX_PAGE_COUNT) {
+                return $this->failedResult('PDF melebihi batas jumlah halaman yang dapat diproses.');
+            }
+
+            NibDocumentContext::set($idNib, 'page_count', $pageCount);
+
+            $extractedPages = [];
+            $fullTextParts = [];
+            $hasExtractableText = false;
+
+            foreach ($rawPages as $idx => $text) {
+                $extractedPages[] = [
+                    'page' => $idx + 1,
+                    'text' => $text,
+                ];
+
+                if (trim($text) !== '') {
+                    $hasExtractableText = true;
+                }
+
+                $fullTextParts[] = $text;
+            }
+
+            $fullText = implode("\n", $fullTextParts);
+
+            if ($hasExtractableText) {
+                return [
+                    'status' => self::STATUS_TEXT_EXTRACTED,
+                    'page_count' => $pageCount,
+                    'has_extractable_text' => true,
+                    'pages' => $extractedPages,
+                    'full_text' => $fullText,
+                    'error' => null,
+                ];
+            }
+
+            // Jika pdftotext tidak menemukan teks (mis. PDF sintetis atau scan),
+            // kembalikan null agar Smalot\PdfParser ikut memeriksa sebelum memicu OCR.
+            return null;
+        } catch (\Throwable $e) {
+            return null;
+        } finally {
+            if ($tempFile !== null && is_file($tempFile)) {
+                @unlink($tempFile);
+            }
+        }
+    }
+
+    private function resolvePdftotextBinary(): string
+    {
+        $configured = (string) config('nib.pdftotext_path', 'pdftotext');
+
+        if ($configured !== '' && $configured !== 'pdftotext') {
+            return $configured;
+        }
+
+        $pdftoppm = (string) config('nib.pdftoppm_path', 'pdftoppm');
+        if ($pdftoppm !== '' && (str_contains($pdftoppm, '/') || str_contains($pdftoppm, '\\'))) {
+            $ext = PHP_OS_FAMILY === 'Windows' ? '.exe' : '';
+            $sibling = dirname($pdftoppm) . DIRECTORY_SEPARATOR . 'pdftotext' . $ext;
+            if (is_file($sibling)) {
+                return $sibling;
+            }
+        }
+
+        return $configured !== '' ? $configured : 'pdftotext';
     }
 
     /**
