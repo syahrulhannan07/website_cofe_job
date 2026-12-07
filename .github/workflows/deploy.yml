@@ -146,23 +146,29 @@ jobs:
           script: |
             set -e
 
-            echo "=== ENTER PROJECT ==="
             cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
 
-            echo "=== CAFE CONTAINER IMAGES ==="
-            docker inspect cafe_job cafe_job_worker cofe-job \
-              --format '{{.Name}} -> {{.Config.Image}}'
+            echo "=== RUNNING CONTAINER IMAGE IDs ==="
+            docker inspect cafe_job cafe_job_worker \
+              --format '{{.Name}} -> {{.Image}}'
 
-            echo "=== CAFE RELATED IMAGES ==="
-            docker images --no-trunc \
-              --format 'table {{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}' \
-              | grep -E 'REPOSITORY|website_cofe_job|mysql|redis'
+            echo "=== OLD IMAGE ==="
+            docker image inspect sha256:d49187bfd1792a96cb8598131fa33ea2a141502e485493360e248960796fd039 \
+              --format 'ID={{.Id}} SIZE={{.Size}} CREATED={{.Created}}'
 
-            echo "=== RESOURCE CHECK ==="
+            echo "=== NEW IMAGE ==="
+            docker image inspect sha256:637abc700765c59e0d9834296aba7ece7e01ca45d5475d76e5a7560f3b994fbc \
+              --format 'ID={{.Id}} SIZE={{.Size}} CREATED={{.Created}}'
+
+            echo "=== CONTAINER RESOURCE USAGE ==="
+            docker stats --no-stream cafe_job cafe_job_worker cafe_job_redis
+
+            echo "=== FINAL RESOURCE CHECK ==="
             df -h /
             free -h
+            docker system df
 
-            echo "=== IMAGE INSPECTION SUCCESS ==="
+            echo "=== PRE-DEPLOYMENT CHECK SUCCESS ==="
 
       - name: Deploy via SSH (attempt 2)
         id: deploy2
