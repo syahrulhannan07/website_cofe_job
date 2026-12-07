@@ -154,29 +154,11 @@ jobs:
             # Masuk ke folder project
             cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
 
-            # Pull image terbaru (retry untuk gangguan jaringan/registry sementara)
-            for i in 1 2 3; do
-              if docker pull ghcr.io/${{ github.repository }}:latest; then
-                break
-              fi
-              echo "Pull image gagal (percobaan $i), retry 10 detik..."
-              sleep 10
-              if [ "$i" -eq 3 ]; then
-                exit 1
-              fi
-            done
+            # Pull image terbaru
+            docker pull ghcr.io/${{ github.repository }}:latest
 
-            # Update container tanpa downtime besar (retry jika pull image dependency gagal sementara)
-            for i in 1 2 3; do
-              if docker compose up -d --remove-orphans; then
-                break
-              fi
-              echo "docker compose up gagal (percobaan $i), retry 15 detik..."
-              sleep 15
-              if [ "$i" -eq 3 ]; then
-                exit 1
-              fi
-            done
+            # Update container tanpa downtime besar
+            docker compose up -d --remove-orphans
 
             # Tunggu container siap
             echo "Menunggu container ready..."
