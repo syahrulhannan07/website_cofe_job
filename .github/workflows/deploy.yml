@@ -149,10 +149,11 @@ jobs:
             echo "=== GHCR LOGIN ==="
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
-            echo "=== CHECK PROJECT IMAGE ==="
-            docker image inspect ghcr.io/${{ github.repository }}:latest
+            echo "=== DOCKER PULL ==="
+            docker pull ghcr.io/${{ github.repository }}:latest
 
-            echo "=== GHCR TEST SUCCESS ==="
+            echo "=== PULL SUCCESS ==="
+            docker image inspect ghcr.io/${{ github.repository }}:latest --format '{{.Id}}'
 
       - name: Deploy via SSH (attempt 2)
         id: deploy2
