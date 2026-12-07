@@ -18,7 +18,8 @@ RUN apk add --no-cache \
     tesseract-ocr \
     tesseract-ocr-data-ind \
     tesseract-ocr-data-eng \
-    poppler-utils
+    poppler-utils \
+    zbar
 
 # Install ekstensi PHP
 RUN docker-php-ext-install \

@@ -64,7 +64,7 @@ class NibOcrService
         $tempDir = null;
 
         try {
-            $nib = Nib::where('id_nib', $id_nib)->first();
+            $nib = NibDocumentContext::get($id_nib, 'nib') ?? Nib::where('id_nib', $id_nib)->first();
 
             if (!$nib) {
                 return $this->failedResult('Record NIB tidak ditemukan.');
@@ -76,19 +76,24 @@ class NibOcrService
                 return $this->failedResult('Dokumen NIB tidak tersedia.');
             }
 
-            if (!Storage::disk(self::STORAGE_DISK)->exists($path)) {
-                return $this->failedResult('Berkas dokumen NIB tidak ditemukan di private storage.');
-            }
+            $fileContents = NibDocumentContext::get($id_nib, 'file_contents');
+            if ($fileContents === null) {
+                if (!Storage::disk(self::STORAGE_DISK)->exists($path)) {
+                    return $this->failedResult('Berkas dokumen NIB tidak ditemukan di private storage.');
+                }
 
-            $fileSize = Storage::disk(self::STORAGE_DISK)->size($path);
-            if ($fileSize === false || $fileSize > self::MAX_FILE_SIZE_BYTES) {
-                return $this->failedResult('File terlalu besar untuk diproses.');
-            }
+                $fileSize = Storage::disk(self::STORAGE_DISK)->size($path);
+                if ($fileSize === false || $fileSize > self::MAX_FILE_SIZE_BYTES) {
+                    return $this->failedResult('File terlalu besar untuk diproses.');
+                }
 
-            $fileContents = Storage::disk(self::STORAGE_DISK)->get($path);
+                $fileContents = Storage::disk(self::STORAGE_DISK)->get($path);
 
-            if ($fileContents === false) {
-                return $this->failedResult('Gagal membaca berkas dari private storage.');
+                if ($fileContents === false) {
+                    return $this->failedResult('Gagal membaca berkas dari private storage.');
+                }
+
+                NibDocumentContext::set($id_nib, 'file_contents', $fileContents);
             }
 
             if (!str_starts_with($fileContents, '%PDF-')) {
@@ -113,22 +118,45 @@ class NibOcrService
                 return $this->unavailableResult('Model bahasa Tesseract (' . $tesseractLang . ') tidak tersedia.');
             }
 
-            $tempDir = $this->createTempDir();
+            $sharedDir = NibDocumentContext::getOrCreateTempDir($id_nib);
+            if ($sharedDir !== null) {
+                $inputPath = NibDocumentContext::get($id_nib, 'pdf_path');
+                if (!is_string($inputPath) || !is_file($inputPath)) {
+                    $inputPath = $sharedDir . DIRECTORY_SEPARATOR . 'source.pdf';
+                    file_put_contents($inputPath, $fileContents);
+                    NibDocumentContext::set($id_nib, 'pdf_path', $inputPath);
+                }
+                $renderDir = $sharedDir;
+            } else {
+                $tempDir = $this->createTempDir();
+                $inputPath = $tempDir . DIRECTORY_SEPARATOR . 'source.pdf';
+                file_put_contents($inputPath, $fileContents);
+                $renderDir = $tempDir;
+            }
 
-            $inputPath = $tempDir . DIRECTORY_SEPARATOR . 'source.pdf';
-            file_put_contents($inputPath, $fileContents);
-
-            $pageCount = $this->countPages($inputPath);
+            $pageCount = NibDocumentContext::get($id_nib, 'page_count') ?? $this->countPages($inputPath);
 
             if ($pageCount === null || $pageCount === 0) {
                 return $this->invalidPdfResult('PDF tidak memiliki halaman atau tidak dapat dibaca.');
             }
 
+            NibDocumentContext::set($id_nib, 'page_count', $pageCount);
+
             if ($pageCount > self::MAX_PAGE_COUNT) {
                 return $this->failedResult('PDF melebihi batas jumlah halaman yang dapat diproses.');
             }
 
-            $images = $this->renderPages($inputPath, $tempDir);
+            $targetPages = NibDocumentContext::get($id_nib, 'ocr_target_pages');
+            $images = $this->renderPages($inputPath, $renderDir, is_array($targetPages) ? $targetPages : null);
+
+            if ($sharedDir !== null && count($images) > 0 && ! is_array($targetPages)) {
+                $dpi = (int) config('nib.dpi', 200);
+                $pageMap = [];
+                foreach ($images as $idx => $imgPath) {
+                    $pageMap[$idx + 1] = $imgPath;
+                }
+                NibDocumentContext::setRenderedPages($id_nib, $dpi, $pageMap);
+            }
 
             if (count($images) === 0) {
                 return $this->ocrFailedResult('Tidak ada halaman yang berhasil dirender.');
@@ -139,7 +167,10 @@ class NibOcrService
             $hasText = false;
 
             foreach ($images as $index => $imagePath) {
-                $pageNumber = $index + 1;
+                $pageNumber = $this->imagePageNumber($imagePath);
+                if ($pageNumber <= 0) {
+                    $pageNumber = $index + 1;
+                }
                 $text = $this->ocrPage($imagePath);
 
                 if (trim($text) !== '') {
@@ -199,18 +230,7 @@ class NibOcrService
      */
     private function binaryAvailable(string $binary): bool
     {
-        // Jika path absolut file executable tersedia dan dapat dieksekusi
-        if (file_exists($binary) && is_file($binary)) {
-            return is_executable($binary) || PHP_OS_FAMILY === 'Windows';
-        }
-
-        $cmd = PHP_OS_FAMILY === 'Windows'
-            ? "where " . escapeshellarg($binary) . " 2>nul"
-            : "which " . escapeshellarg($binary) . " 2>/dev/null";
-
-        $output = shell_exec($cmd);
-
-        return is_string($output) && trim($output) !== '';
+        return NibDocumentContext::binaryAvailable($binary);
     }
 
     /**
@@ -284,28 +304,50 @@ class NibOcrService
     }
 
     /**
-     * Render setiap halaman PDF menjadi gambar PNG (200 DPI) via pdftoppm.
+     * Render halaman PDF menjadi gambar PNG via pdftoppm.
+     * Jika $targetPages diberikan, hanya render halaman tersebut (OCR selektif).
      *
-     * @return list<string> daftar path gambir terurut berdasarkan nomor halaman
+     * @param  list<int>|null  $targetPages
+     * @return list<string> daftar path gambar terurut berdasarkan nomor halaman
      */
-    private function renderPages(string $pdfPath, string $tempDir): array
+    private function renderPages(string $pdfPath, string $tempDir, ?array $targetPages = null): array
     {
         $prefix = $tempDir . DIRECTORY_SEPARATOR . 'page';
         $pdftoppmBin = config('nib.pdftoppm_path', 'pdftoppm');
         $dpi = config('nib.dpi', 200);
 
-        $process = new Process([
-            $pdftoppmBin,
-            '-r', (string) $dpi,
-            '-png',
-            $pdfPath,
-            $prefix,
-        ]);
-        $process->setTimeout(self::RENDER_TIMEOUT);
-        $process->run();
+        if (is_array($targetPages) && count($targetPages) > 0) {
+            foreach ($targetPages as $p) {
+                $process = new Process([
+                    $pdftoppmBin,
+                    '-f', (string) $p,
+                    '-l', (string) $p,
+                    '-r', (string) $dpi,
+                    '-png',
+                    $pdfPath,
+                    $prefix,
+                ]);
+                $process->setTimeout(self::RENDER_TIMEOUT);
+                $process->run();
 
-        if (!$process->isSuccessful()) {
-            throw new \RuntimeException('pdftoppm gagal: ' . $process->getErrorOutput());
+                if (!$process->isSuccessful()) {
+                    throw new \RuntimeException('pdftoppm gagal: ' . $process->getErrorOutput());
+                }
+            }
+        } else {
+            $process = new Process([
+                $pdftoppmBin,
+                '-r', (string) $dpi,
+                '-png',
+                $pdfPath,
+                $prefix,
+            ]);
+            $process->setTimeout(self::RENDER_TIMEOUT);
+            $process->run();
+
+            if (!$process->isSuccessful()) {
+                throw new \RuntimeException('pdftoppm gagal: ' . $process->getErrorOutput());
+            }
         }
 
         $files = glob($tempDir . DIRECTORY_SEPARATOR . 'page-*.png');
@@ -327,6 +369,7 @@ class NibOcrService
         $process = new Process($this->tesseractCommand($tesseractBin, [
             $imagePath,
             'stdout',
+            '--oem', '1',
             '-l', $tesseractLang,
             '--psm', (string) self::DEFAULT_PSM,
         ]));

@@ -121,12 +121,34 @@ class NibDiagnose extends Command
             'Detail' => $pdftoppmAvailable ? trim(explode("\n", $pdftoppmVersion)[0] ?? 'Tersedia') : 'Binary tidak ditemukan.',
         ];
 
+        // 5b. Poppler pdftotext (ekstraktor teks native cepat)
+        $pdftotextBin = config('nib.pdftotext_path', 'pdftotext');
+        $pdftotextAvailable = $this->binaryAvailable($pdftotextBin);
+        $pdftotextVersion = 'Tidak Diketahui';
+        if ($pdftotextAvailable) {
+            $pdftotextVersion = $this->getProcessOutput([$pdftotextBin, '-v']);
+        }
+        $results[] = [
+            'Komponen' => 'Poppler pdftotext (' . $pdftotextBin . ')',
+            'Status' => $pdftotextAvailable ? 'PASS' : 'INFO',
+            'Detail' => $pdftotextAvailable ? trim(explode("\n", $pdftotextVersion)[0] ?? 'Tersedia') : 'Opsional: fallback ke Smalot\\PdfParser.',
+        ];
+
         // 6. QR Decoder Class (Zxing\QrReader)
         $qrClassExists = class_exists(QrReader::class);
         $results[] = [
             'Komponen' => 'QR Decoder Library (Zxing\QrReader)',
             'Status' => $qrClassExists ? 'PASS' : 'FAIL',
             'Detail' => $qrClassExists ? 'Class tersedia di composer' : 'Class Zxing\QrReader tidak ditemukan.',
+        ];
+
+        // 6b. Native QR Decoder (zbarimg - opsional, akselerator utama)
+        $zbarBin = config('nib.zbarimg_path', 'zbarimg');
+        $zbarAvailable = $this->binaryAvailable($zbarBin);
+        $results[] = [
+            'Komponen' => 'Native QR Decoder zbarimg (' . $zbarBin . ')',
+            'Status' => $zbarAvailable ? 'PASS' : 'INFO',
+            'Detail' => $zbarAvailable ? 'Binary native tersedia (jalur cepat aktif)' : 'Opsional: tidak ditemukan, fallback otomatis ke Zxing\\QrReader.',
         ];
 
         // 7. Storage Disk (local)
