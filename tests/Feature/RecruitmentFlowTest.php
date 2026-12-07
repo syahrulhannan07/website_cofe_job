@@ -562,6 +562,14 @@ class RecruitmentFlowTest extends TestCase
 
         $file = UploadedFile::fake()->create('nib_document.pdf', 100, 'application/pdf');
 
+        \Illuminate\Support\Facades\Cache::put('otp_registrasi:perusahaan:' . sha1('nibtest@test.com'), [
+            'hash' => \Illuminate\Support\Facades\Hash::make('123456'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'email' => 'nibtest@test.com',
+            'tipe' => 'perusahaan',
+        ], now()->addMinutes(10));
+
         $response = $this->postJson('/api/v1/auth/register/perusahaan', [
             'nama_kafe' => 'Test Cafe NIB',
             'nama_pengelola' => 'Owner Test',
@@ -575,6 +583,7 @@ class RecruitmentFlowTest extends TestCase
             'dokumen_legalitas' => $file,
             'foto_outlet' => UploadedFile::fake()->image('outlet.jpg'),
             'turnstile_token' => 'turnstile-test-token',
+            'kode_otp' => '123456',
         ]);
 
         $response->assertStatus(201);
@@ -705,6 +714,14 @@ class RecruitmentFlowTest extends TestCase
 
         $file = UploadedFile::fake()->create('nib_document.pdf', 100, 'application/pdf');
 
+        \Illuminate\Support\Facades\Cache::put('otp_registrasi:perusahaan:' . sha1('nibfail@test.com'), [
+            'hash' => \Illuminate\Support\Facades\Hash::make('123456'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'email' => 'nibfail@test.com',
+            'tipe' => 'perusahaan',
+        ], now()->addMinutes(10));
+
         $response = $this->postJson('/api/v1/auth/register/perusahaan', [
             'nama_kafe' => 'Test Cafe NIB Fail',
             'nama_pengelola' => 'Owner Fail',
@@ -717,6 +734,7 @@ class RecruitmentFlowTest extends TestCase
             'deskripsi' => 'Test cafe for NIB creation failure',
             'dokumen_legalitas' => $file,
             'turnstile_token' => 'turnstile-test-token',
+            'kode_otp' => '123456',
         ]);
 
         // Remove observer after test (not strictly needed due to RefreshDatabase, but good practice)

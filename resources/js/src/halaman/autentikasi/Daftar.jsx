@@ -1,7 +1,6 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import Navbar from '../../komponen/umum/Navbar';
-import TurnstileWidget, { turnstileSiteKey } from '../../komponen/umum/TurnstileWidget';
 import layananAutentikasi from '../../layanan/layananAutentikasi';
 import { masukDenganGoogle } from '../../layanan/firebase';
 import CloudUploadFill from '../../aset/daftar/CloudUploadFill.svg';
@@ -43,20 +42,14 @@ const Daftar = () => {
     const [sedangMemuatGoogle, setSedangMemuatGoogle] = useState(false);
     const [pesanGalat, setPesanGalat] = useState('');
     const [pesanSukses, setPesanSukses] = useState('');
-    const [tokenTurnstile, setTokenTurnstile] = useState('');
-    const turnstileRef = useRef(null);
     const [langkahOtp, setLangkahOtp] = useState(false);
     const [kodeOtp, setKodeOtp] = useState('');
     const [sedangMengirimOtp, setSedangMengirimOtp] = useState(false);
     const [cooldownOtp, setCooldownOtp] = useState(0);
+    const [modalOtpTerbuka, setModalOtpTerbuka] = useState(false);
     const timerOtpRef = useRef(null);
 
     const navigate = useNavigate();
-
-    const resetTurnstile = () => {
-        setTokenTurnstile('');
-        turnstileRef.current?.reset();
-    };
 
     const pilihHasilLokasi = (hasil, otomatis = false) => {
         const point = { lat: Number(hasil.latitude), lng: Number(hasil.longitude) };
@@ -182,6 +175,7 @@ const Daftar = () => {
         setLangkahOtp(false);
         setKodeOtp('');
         setCooldownOtp(0);
+        setModalOtpTerbuka(false);
     };
 
     const validasiFormDasar = () => {
@@ -214,8 +208,6 @@ const Daftar = () => {
                 email: surel,
                 kata_sandi: kataSandi,
                 konfirmasi_kata_sandi: konfirmasiKataSandi,
-                peran: peran,
-                turnstile_token: tokenTurnstile,
                 kode_otp: kodeOtp,
             };
         } else {
@@ -227,9 +219,10 @@ const Daftar = () => {
             payload.append('kata_sandi', kataSandi);
             payload.append('konfirmasi_kata_sandi', konfirmasiKataSandi);
             payload.append('alamat', alamatCafe.trim());
-            payload.append('latitude', markerPos.lat);
-            payload.append('longitude', markerPos.lng);
-            payload.append('turnstile_token', tokenTurnstile);
+            if (markerPos) {
+                payload.append('latitude', markerPos.lat);
+                payload.append('longitude', markerPos.lng);
+            }
             payload.append('kode_otp', kodeOtp);
             if (dokumen) {
                 payload.append('dokumen_legalitas', dokumen);
@@ -241,7 +234,7 @@ const Daftar = () => {
         return { endpoint, payload };
     };
 
-    const kirimOtpPendaftaran = async () => {
+    const kirimOtpPendaftaran = async ({ bukaModal = true } = {}) => {
         if (!validasiFormDasar()) return;
         setSedangMengirimOtp(true);
         setPesanGalat('');
@@ -252,6 +245,7 @@ const Daftar = () => {
             const res = await layananAutentikasi.kirimOtpRegistrasi({ email: surel, tipe, nama });
             setLangkahOtp(true);
             setKodeOtp('');
+            if (bukaModal) setModalOtpTerbuka(true);
             const sisa = res?.data?.kirim_ulang_detik ?? 60;
             setCooldownOtp(Number(sisa));
             setPesanSukses(res?.message || 'Kode OTP telah dikirim ke email Anda. Cek inbox/spam.');
@@ -277,20 +271,27 @@ const Daftar = () => {
         setPesanSukses('');
 
         if (!langkahOtp) {
-            await kirimOtpPendaftaran();
+            await kirimOtpPendaftaran({ bukaModal: true });
             return;
         }
 
+        setModalOtpTerbuka(true);
+    };
+
+    const verifikasiOtpDanDaftar = async () => {
         if (!/^\d{6}$/.test(kodeOtp.trim())) {
             setPesanGalat('Masukkan kode OTP 6 digit yang dikirim ke email Anda.');
             return;
         }
 
         setSedangMemuat(true);
+        setPesanGalat('');
+        setPesanSukses('');
         const { endpoint, payload } = buildPayloadPendaftaran();
 
         try {
             await layananAutentikasi.daftar(payload, endpoint);
+            setModalOtpTerbuka(false);
             setPesanSukses('Pendaftaran berhasil. Silakan masuk dengan akun Anda.');
             setTimeout(() => {
                 navigate('/masuk');
@@ -307,7 +308,6 @@ const Daftar = () => {
             } else {
                 setPesanGalat(error.response?.data?.message || 'Gagal mendaftar. Silakan coba lagi.');
             }
-            resetTurnstile();
         } finally {
             setSedangMemuat(false);
         }
@@ -315,11 +315,6 @@ const Daftar = () => {
 
     // Handler Daftar dengan Google (hanya untuk Pelamar)
     const menanganiGoogleDaftar = async () => {
-        if (!tokenTurnstile) {
-            setPesanGalat('Selesaikan verifikasi Cloudflare sebelum mendaftar.');
-            return;
-        }
-
         setSedangMemuatGoogle(true);
         setPesanGalat('');
 
@@ -331,7 +326,6 @@ const Daftar = () => {
             const respons = await layananAutentikasi.googleAuth({
                 nama_pengguna: user.displayName || user.email.split('@')[0],
                 email: user.email,
-                turnstile_token: tokenTurnstile,
             });
 
             if (respons.token) {
@@ -353,7 +347,6 @@ const Daftar = () => {
             } else {
                 setPesanGalat(error.response?.data?.message || 'Gagal mendaftar dengan Google. Silakan coba lagi.');
             }
-            resetTurnstile();
         } finally {
             setSedangMemuatGoogle(false);
         }
@@ -715,10 +708,7 @@ const Daftar = () => {
                                     </>
                                 )}
 
-                                <TurnstileWidget
-                                    turnstileRef={turnstileRef}
-                                    onTokenChange={setTokenTurnstile}
-                                />
+
 
                                 <div className="area-navigasi-bawah flex items-center gap-1 mt-1">
                                     <span className="teks-bawah text-[13px] font-medium text-[#4B2E2B]">Sudah punya akun? </span>
@@ -730,11 +720,14 @@ const Daftar = () => {
                                 <div className="area-tombol pt-3">
                                     <button
                                         type="submit"
-                                        disabled={sedangMemuat || sedangMengirimOtp || !tokenTurnstile || !turnstileSiteKey}
+                                        disabled={sedangMemuat || sedangMengirimOtp}
                                         className="tombol-daftar w-full bg-[#C69C6D] h-[46px] text-[#4B2E2B] font-bold text-[16px] rounded-full hover:bg-[#b88c5d] transition-all shadow-md active:scale-[0.98] disabled:opacity-70 flex items-center justify-center"
                                     >
-                                        {sedangMengirimOtp ? 'Mengirim OTP...' : (sedangMemuat ? 'Memproses...' : (langkahOtp ? 'Verifikasi & Daftar' : 'Daftar'))}
+                                        {sedangMengirimOtp ? 'Mengirim OTP...' : (langkahOtp ? 'Masukkan Kode OTP' : 'Daftar')}
                                     </button>
+                                    {langkahOtp && (
+                                        <p className="mt-2 text-center text-xs text-[#6E625A]">Kode OTP sudah dikirim ke email Anda. Klik tombol untuk membuka popup verifikasi.</p>
+                                    )}
                                 </div>
                             </form>
 
@@ -752,7 +745,7 @@ const Daftar = () => {
                                     <button
                                         type="button"
                                         onClick={menanganiGoogleDaftar}
-                                        disabled={sedangMemuatGoogle || !tokenTurnstile || !turnstileSiteKey}
+                                        disabled={sedangMemuatGoogle}
                                         className="tombol-google w-full h-[46px] bg-white border-2 border-[#4B2E2B] rounded-full flex items-center justify-center gap-3 hover:bg-[#F9F5F0] transition-all shadow-sm active:scale-[0.98] disabled:opacity-70 cursor-pointer"
                                     >
                                         {/* Google Icon SVG */}
@@ -772,6 +765,55 @@ const Daftar = () => {
                     </div>
                 </div>
             </div>
+
+            {modalOtpTerbuka && (
+                <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 px-4" onClick={() => !sedangMemuat && setModalOtpTerbuka(false)}>
+                    <div className="w-full max-w-md rounded-2xl bg-[#FFF8F0] border border-[#D6B896] shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="text-xl font-bold text-[#4B2E2B]">Verifikasi Kode OTP</h3>
+                                <p className="mt-1 text-sm text-[#6E625A]">Masukkan 6 digit kode OTP yang dikirim ke <span className="font-semibold text-[#4B2E2B]">{surel}</span>.</p>
+                            </div>
+                            <button type="button" onClick={() => !sedangMemuat && setModalOtpTerbuka(false)} className="text-[#6E625A] hover:text-[#4B2E2B] text-xl leading-none px-1" aria-label="Tutup">×</button>
+                        </div>
+
+                        <div className="mt-5">
+                            <label className="block text-[14px] text-[#4B2E2B] font-semibold mb-2" htmlFor="kodeOtpPopup">Kode OTP</label>
+                            <input
+                                id="kodeOtpPopup"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                maxLength={6}
+                                value={kodeOtp}
+                                onChange={(e) => setKodeOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                placeholder="Masukkan 6 digit kode"
+                                className="w-full px-4 py-3 h-[48px] rounded-[10px] border border-[#4B2E2B] focus:outline-none focus:ring-2 focus:ring-[#C69C6D]/50 text-[#4B2E2B] tracking-[0.3em] text-center text-lg"
+                            />
+                            <p className="mt-2 text-xs text-[#6E625A]">Cek inbox/spam email Anda. Kode berlaku 10 menit.</p>
+                            {pesanGalat && <p className="mt-3 text-sm text-red-600">{pesanGalat}</p>}
+                            {pesanSukses && <p className="mt-3 text-sm text-green-700">{pesanSukses}</p>}
+                        </div>
+
+                        <div className="mt-5 flex items-center justify-between gap-3">
+                            <button
+                                type="button"
+                                onClick={() => kirimOtpPendaftaran({ bukaModal: true })}
+                                disabled={sedangMengirimOtp || cooldownOtp > 0}
+                                className="text-sm font-semibold text-[#8B5A2B] hover:underline disabled:opacity-60 disabled:no-underline"
+                            >
+                                {sedangMengirimOtp ? 'Mengirim...' : (cooldownOtp > 0 ? `Kirim ulang (${cooldownOtp}s)` : 'Kirim ulang kode')}
+                            </button>
+                            <div className="flex gap-2">
+                                <button type="button" onClick={() => setModalOtpTerbuka(false)} disabled={sedangMemuat} className="px-4 h-[42px] rounded-full border border-[#4B2E2B]/30 text-[#4B2E2B] font-semibold disabled:opacity-60">Batal</button>
+                                <button type="button" onClick={verifikasiOtpDanDaftar} disabled={sedangMemuat || kodeOtp.trim().length !== 6} className="px-5 h-[42px] rounded-full bg-[#C69C6D] text-[#4B2E2B] font-bold hover:bg-[#b88c5d] disabled:opacity-60">
+                                    {sedangMemuat ? 'Memproses...' : 'Verifikasi'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

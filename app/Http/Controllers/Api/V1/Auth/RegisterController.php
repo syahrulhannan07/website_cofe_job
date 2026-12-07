@@ -16,16 +16,9 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
 use App\Enums\StatusScreening;
-use App\Services\V1\Auth\CloudflareTurnstileService;
-use App\Traits\VerifiesTurnstile;
 
 class RegisterController extends Controller
 {
-    use VerifiesTurnstile;
-
-    public function __construct(
-        protected CloudflareTurnstileService $turnstileService
-    ) {}
 
     public function daftarPelamar(Request $request)
     {
@@ -35,10 +28,8 @@ class RegisterController extends Controller
             'email' => 'required|string|email|max:255',
             'kata_sandi' => 'required|string|min:8',
             'konfirmasi_kata_sandi' => 'required|same:kata_sandi',
-            'turnstile_token' => 'required|string|max:2048',
             'kode_otp' => 'required|digits:6',
         ], [
-            'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
             'kode_otp.required' => 'Kode OTP wajib diisi.',
             'kode_otp.digits' => 'Kode OTP harus 6 digit angka.',
         ]);
@@ -49,10 +40,6 @@ class RegisterController extends Controller
                 'message' => 'Validasi gagal',
                 'errors' => $validator->errors()
             ], 422);
-        }
-
-        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
-            return $captchaError;
         }
 
         // 2. Cek apakah email sudah terdaftar (return 409 sesuai permintaan)
@@ -142,10 +129,8 @@ class RegisterController extends Controller
             'latitude' => 'nullable|required_with:longitude|numeric|between:-90,90',
             'longitude' => 'nullable|required_with:latitude|numeric|between:-180,180',
             'dokumen_izin' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120',
-            'turnstile_token' => 'required|string|max:2048',
             'kode_otp' => 'required|digits:6',
         ], [
-            'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
             'kode_otp.required' => 'Kode OTP wajib diisi.',
             'kode_otp.digits' => 'Kode OTP harus 6 digit angka.',
         ]);
@@ -158,12 +143,21 @@ class RegisterController extends Controller
             ], 422);
         }
 
-        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
-            return $captchaError;
+        // 2. Cek email unik
+        try {
+            $sudahTerdaftar = Pengguna::where('email', $request->email)->exists();
+        } catch (\Throwable $e) {
+            $exceptionMessage = $e->getMessage();
+            if (str_contains($exceptionMessage, 'SQL') || str_contains($exceptionMessage, 'database') || str_contains($exceptionMessage, 'PDO') || str_contains($exceptionMessage, 'no such table') || str_contains($exceptionMessage, 'sqlite')) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.',
+                ], 500);
+            }
+            throw $e;
         }
 
-        // 2. Cek email unik
-        if (Pengguna::where('email', $request->email)->exists()) {
+        if ($sudahTerdaftar) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Email sudah digunakan'
@@ -264,7 +258,6 @@ class RegisterController extends Controller
             'deskripsi' => 'nullable|string',
             'dokumen_legalitas' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120',
             'foto_outlet' => 'nullable|file|mimes:jpg,jpeg,png|max:5120',
-            'turnstile_token' => 'required|string|max:2048',
             'kode_otp' => 'required|digits:6',
 
         ], [
@@ -285,7 +278,6 @@ class RegisterController extends Controller
             'dokumen_legalitas.max' => 'Ukuran dokumen maksimal 5MB',
             'foto_outlet.mimes' => 'Format foto outlet tidak valid (JPG/JPEG/PNG).',
             'foto_outlet.max' => 'Ukuran foto outlet maksimal 5MB',
-            'turnstile_token.required' => 'Verifikasi Cloudflare wajib diselesaikan.',
             'kode_otp.required' => 'Kode OTP wajib diisi.',
             'kode_otp.digits' => 'Kode OTP harus 6 digit angka.',
 
@@ -301,7 +293,6 @@ class RegisterController extends Controller
             'deskripsi' => 'Deskripsi',
             'dokumen_legalitas' => 'Dokumen legalitas',
             'foto_outlet' => 'Foto outlet',
-            'turnstile_token' => 'Verifikasi Cloudflare',
             'kode_otp' => 'Kode OTP',
 
         ]);
@@ -314,12 +305,21 @@ class RegisterController extends Controller
             ], 422);
         }
 
-        if ($captchaError = $this->turnstileError($request->turnstile_token, $this->turnstileService)) {
-            return $captchaError;
+        // 2. Cek email unik (juga tangkap error DB sebelum upload file)
+        try {
+            $sudahTerdaftar = Pengguna::where('email', $request->email)->exists();
+        } catch (\Throwable $e) {
+            $exceptionMessage = $e->getMessage();
+            if (str_contains($exceptionMessage, 'SQL') || str_contains($exceptionMessage, 'database') || str_contains($exceptionMessage, 'PDO') || str_contains($exceptionMessage, 'no such table') || str_contains($exceptionMessage, 'sqlite') || str_contains($exceptionMessage, 'Connection')) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.',
+                ], 500);
+            }
+            throw $e;
         }
 
-        // 2. Cek email unik
-        if (Pengguna::where('email', $request->email)->exists()) {
+        if ($sudahTerdaftar) {
             $message = 'Email ini sudah digunakan. Silakan gunakan email yang berbeda.';
             return response()->json([
                 'status' => 'error',
@@ -425,11 +425,18 @@ class RegisterController extends Controller
             $errorMessage = 'Terjadi kesalahan saat pendaftaran';
             $exceptionMessage = $e->getMessage();
 
-            if (str_contains($exceptionMessage, 'public') || str_contains($exceptionMessage, 'Storage::disk(')) {
+            $isPublicStorageFailure = !empty($uploadedPathsPublic) && (
+                str_contains($exceptionMessage, 'disk unavailable')
+                || str_contains($exceptionMessage, 'putFileAs')
+                || str_contains($exceptionMessage, 'Storage::disk(')
+                || ($e instanceof \BadMethodCallException && str_contains($exceptionMessage, 'createLocalDriver'))
+            );
+
+            if ($isPublicStorageFailure) {
                 $errorMessage = 'Gagal menyimpan berkas ke storage publik. Pastikan `php artisan storage:link` sudah dijalankan dan folder storage writable.';
-            } elseif (str_contains($exceptionMessage, 'local')) {
+            } elseif (!empty($uploadedPathsLocal) && str_contains($exceptionMessage, 'local')) {
                 $errorMessage = 'Gagal menyimpan berkas ke storage lokal. Periksa izin folder storage.';
-            } elseif (str_contains($exceptionMessage, 'SQL') || str_contains($exceptionMessage, 'database') || str_contains($exceptionMessage, 'PDO')) {
+            } elseif (str_contains($exceptionMessage, 'SQL') || str_contains($exceptionMessage, 'database') || str_contains($exceptionMessage, 'PDO') || str_contains($exceptionMessage, 'no such table') || str_contains($exceptionMessage, 'sqlite')) {
                 $errorMessage = 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.';
             }
 

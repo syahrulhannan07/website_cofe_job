@@ -53,7 +53,6 @@ class RegistrationOtpTest extends TestCase
             'email' => 'budi@example.com',
             'kata_sandi' => 'password123',
             'konfirmasi_kata_sandi' => 'password123',
-            'turnstile_token' => 'turnstile-test-token',
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['kode_otp']);
 
@@ -78,7 +77,6 @@ class RegistrationOtpTest extends TestCase
             'kata_sandi' => 'password123',
             'konfirmasi_kata_sandi' => 'password123',
             'kode_otp' => '123456',
-            'turnstile_token' => 'turnstile-test-token',
         ])->assertCreated()
             ->assertJsonPath('status', 'success')
             ->assertJsonPath('data.email', 'pelamar@example.com');
@@ -105,7 +103,6 @@ class RegistrationOtpTest extends TestCase
             'kata_sandi' => 'password123',
             'konfirmasi_kata_sandi' => 'password123',
             'kode_otp' => '999999',
-            'turnstile_token' => 'turnstile-test-token',
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['kode_otp']);
 

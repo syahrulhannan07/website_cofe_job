@@ -117,7 +117,12 @@ class CompanyRegistrationTest extends TestCase
             'array' => ['not a string'],
             default => throw new \RuntimeException('Unknown case: '.$kind),
         };
-        $payload = $value === null ? array_diff_key($this->payload(), [$field => true]) : $this->payload() + [$field => $value];
+        $payload = $this->payload();
+        if ($value === null) {
+            unset($payload[$field]);
+        } else {
+            $payload[$field] = $value;
+        }
         $response = $this->postJson(self::ROUTE, $payload)->assertStatus(422)->assertJsonPath('status', 'error');
 
         $this->assertSame($message, $response->json('message'));
@@ -190,19 +195,29 @@ class CompanyRegistrationTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
+    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
     public function test_migration_guard_rejects_unmigrated_nib_schema_before_storage(): void
     {
+        $original = config('database.connections.sqlite.database');
         config(['database.connections.sqlite.database' => database_path('missing-company-registration.sqlite')]);
         DB::purge('sqlite');
-        $this->assertFileDoesNotExist(database_path('missing-company-registration.sqlite'));
 
-        $this->postJson(self::ROUTE, $this->payload())
-            ->assertStatus(500)
-            ->assertJsonPath('status', 'error')
-            ->assertJsonPath('message', 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.');
+        try {
+            $this->assertFileDoesNotExist(database_path('missing-company-registration.sqlite'));
 
-        $this->assertFileDoesNotExist(database_path('missing-company-registration.sqlite'));
-        $this->assertSame([], Storage::disk('local')->allFiles());
+            $this->postJson(self::ROUTE, $this->payload())
+                ->assertStatus(500)
+                ->assertJsonPath('status', 'error')
+                ->assertJsonPath('message', 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.');
+
+            $this->assertFileDoesNotExist(database_path('missing-company-registration.sqlite'));
+            $this->assertSame([], Storage::disk('local')->allFiles());
+        } finally {
+            DB::disconnect('sqlite');
+            config(['database.connections.sqlite.database' => $original]);
+            DB::purge('sqlite');
+        }
     }
 
     public function test_storage_failure_returns_idempotent_safe_response(): void
@@ -315,7 +330,6 @@ class CompanyRegistrationTest extends TestCase
             'konfirmasi_kata_sandi' => 'password123',
             'alamat' => 'Jalan Uji No. 10, Indramayu',
             'dokumen_legalitas' => UploadedFile::fake()->create('legalitas.pdf', 10, 'application/pdf'),
-            'turnstile_token' => 'turnstile-test-token',
             'kode_otp' => '123456',
         ];
     }
