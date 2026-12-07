@@ -144,9 +144,20 @@ jobs:
           timeout: 60s
           command_timeout: 15m
           script: |
-            echo "SSH_COMMAND_OK"
+            echo "=== SSH TEST ==="
             whoami
             pwd
+
+            echo "=== PROJECT DIRECTORY ==="
+            cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
+            pwd
+
+            echo "=== DOCKER VERSION ==="
+            docker --version
+            docker compose version
+
+            echo "=== RUNNING CONTAINERS ==="
+            docker ps --format "table {{.Names}}\t{{.Status}}"
 
       - name: Deploy via SSH (attempt 2)
         id: deploy2
