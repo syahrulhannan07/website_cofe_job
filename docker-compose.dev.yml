@@ -11,6 +11,7 @@ services:
       - .env
     depends_on:
       - db
+      - redis
     command: >
       sh -c "composer install --no-interaction &&
              php artisan config:clear &&
@@ -30,14 +31,25 @@ services:
       - db_data:/var/lib/mysql
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
   queue-worker:
     build:
       context: .
       dockerfile: Dockerfile
+    volumes:
+      - ./:/var/www/html
     env_file:
       - .env
     depends_on:
       - db
+      - redis
     command: >
       sh -c "composer install --no-interaction &&
              php artisan config:clear &&
@@ -59,4 +71,5 @@ services:
 
 volumes:
   db_data:
+  redis_data:
   node_modules_data:

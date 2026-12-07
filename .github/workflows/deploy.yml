@@ -22,7 +22,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.2"
+          php-version: "8.3"
           extensions: pdo, pdo_mysql, bcmath, gd
 
       - name: Install Composer dependencies
@@ -170,8 +170,9 @@ jobs:
               sleep 5
             done
 
-            # Jalankan migrasi database
+            # Jalankan migrasi database & pastikan symlink storage aktif
             docker compose exec -T app php artisan migrate --force --no-interaction
+            docker compose exec -T app php artisan storage:link >/dev/null 2>&1 || true
 
             # Restart queue worker untuk memuat kode terbaru
             docker compose exec -T app php artisan queue:restart
@@ -242,8 +243,9 @@ jobs:
               sleep 5
             done
 
-            # Jalankan migrasi database
+            # Jalankan migrasi database & pastikan symlink storage aktif
             docker compose exec -T app php artisan migrate --force --no-interaction
+            docker compose exec -T app php artisan storage:link >/dev/null 2>&1 || true
 
             # Restart queue worker untuk memuat kode terbaru
             docker compose exec -T app php artisan queue:restart
@@ -312,8 +314,9 @@ jobs:
               sleep 5
             done
 
-            # Jalankan migrasi database
+            # Jalankan migrasi database & pastikan symlink storage aktif
             docker compose exec -T app php artisan migrate --force --no-interaction
+            docker compose exec -T app php artisan storage:link >/dev/null 2>&1 || true
 
             # Restart queue worker untuk memuat kode terbaru
             docker compose exec -T app php artisan queue:restart
