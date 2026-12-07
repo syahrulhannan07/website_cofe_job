@@ -129,92 +129,127 @@ jobs:
     name: Deploy ke VPS
     runs-on: ubuntu-latest
     needs: build-and-push
-    timeout-minutes: 15
+    timeout-minutes: 10
     concurrency:
       group: deploy-vps
       cancel-in-progress: false
 
     steps:
       - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: 8022
-          timeout: 30s
-          command_timeout: 10m
-          script: |
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          REMOTE_SCRIPT_FILE=$(mktemp)
+          chmod 600 "$REMOTE_SCRIPT_FILE"
+          trap 'rm -f ~/.ssh/deploy_key "$REMOTE_SCRIPT_FILE"' EXIT
+
+          {
+            printf 'SERVER_USER=%q\n' "$SERVER_USER"
+            printf 'GITHUB_ACTOR=%q\n' "$GITHUB_ACTOR"
+            printf 'GITHUB_REPOSITORY=%q\n' "$GITHUB_REPOSITORY"
+            printf 'GITHUB_TOKEN=%q\n' "$GITHUB_TOKEN"
+            cat <<'EOF'
+          set -e
+          echo "Mulai deployment..."
+
+          printf '%s\n' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+          cd "/home/${SERVER_USER}/RPL2C-kelompok-3"
+
+          for i in 1 2 3; do
+            if docker pull "ghcr.io/${GITHUB_REPOSITORY}:latest"; then
+              break
+            fi
+            if [ "$i" -eq 3 ]; then
+              echo "Pull image gagal setelah 3 percobaan."
+              exit 1
+            fi
+            echo "Pull image gagal (percobaan $i), retry 10 detik..."
+            sleep 10
+          done
+
+          for i in 1 2 3; do
+            if docker compose up -d --remove-orphans; then
+              break
+            fi
+            if [ "$i" -eq 3 ]; then
+              echo "docker compose up gagal setelah 3 percobaan."
+              exit 1
+            fi
+            echo "docker compose up gagal (percobaan $i), retry 15 detik..."
+            sleep 15
+          done
+
+          echo "Menunggu container app ready..."
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if docker compose exec -T app php artisan --version >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$i" -eq 12 ]; then
+              echo "Container app belum siap setelah 60 detik."
+              exit 1
+            fi
+            echo "Container belum siap (percobaan $i), tunggu 5 detik..."
+            sleep 5
+          done
+
+          for i in 1 2 3 4 5 6; do
+            if docker compose exec -T app php artisan migrate --force --no-interaction; then
+              break
+            fi
+            if [ "$i" -eq 6 ]; then
+              echo "Migrasi database gagal setelah 6 percobaan."
+              exit 1
+            fi
+            echo "Database belum siap untuk migrasi (percobaan $i), retry 5 detik..."
+            sleep 5
+          done
+
+          docker compose exec -T app php artisan storage:link >/dev/null 2>&1 || true
+          docker compose exec -T app php artisan queue:restart
+          docker image prune -f >/dev/null 2>&1 || true
+
+          echo "Deployment selesai!"
+          EOF
+          } > "$REMOTE_SCRIPT_FILE"
+
+          for attempt in 1 2 3; do
+            set +e
+            ssh \
+              -p 8022 \
+              -i ~/.ssh/deploy_key \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=accept-new \
+              -o ConnectTimeout=20 \
+              -o ConnectionAttempts=2 \
+              -o ServerAliveInterval=15 \
+              -o ServerAliveCountMax=4 \
+              "${SERVER_USER}@${SERVER_HOST}" \
+              'f=$(mktemp) && trap "rm -f \"$f\"" EXIT && cat > "$f" && bash "$f" < /dev/null' \
+              < "$REMOTE_SCRIPT_FILE"
+            STATUS=$?
             set -e
 
-            echo "Mulai deployment..."
+            if [ "$STATUS" -eq 0 ]; then
+              exit 0
+            fi
 
-            # Login ke GHCR
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            if [ "$STATUS" -ne 255 ] || [ "$attempt" -eq 3 ]; then
+              exit "$STATUS"
+            fi
 
-            # Masuk ke folder project
-            cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
-
-            # Pull image terbaru (retry untuk gangguan jaringan/registry sementara)
-            for i in 1 2 3; do
-              if docker pull ghcr.io/${{ github.repository }}:latest; then
-                break
-              fi
-              if [ "$i" -eq 3 ]; then
-                echo "Pull image gagal setelah 3 percobaan."
-                exit 1
-              fi
-              echo "Pull image gagal (percobaan $i), retry 10 detik..."
-              sleep 10
-            done
-
-            # Update container tanpa downtime besar (retry jika pull image dependency gagal sementara)
-            for i in 1 2 3; do
-              if docker compose up -d --remove-orphans; then
-                break
-              fi
-              if [ "$i" -eq 3 ]; then
-                echo "docker compose up gagal setelah 3 percobaan."
-                exit 1
-              fi
-              echo "docker compose up gagal (percobaan $i), retry 15 detik..."
-              sleep 15
-            done
-
-            # Tunggu container app siap
-            echo "Menunggu container app ready..."
-            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              if docker compose exec -T app php artisan --version >/dev/null 2>&1; then
-                break
-              fi
-              if [ "$i" -eq 12 ]; then
-                echo "Container app belum siap setelah 60 detik."
-                exit 1
-              fi
-              echo "Container belum siap (percobaan $i), tunggu 5 detik..."
-              sleep 5
-            done
-
-            # Jalankan migrasi database (retry singkat jika MySQL baru startup)
-            for i in 1 2 3 4 5 6; do
-              if docker compose exec -T app php artisan migrate --force --no-interaction; then
-                break
-              fi
-              if [ "$i" -eq 6 ]; then
-                echo "Migrasi database gagal setelah 6 percobaan."
-                exit 1
-              fi
-              echo "Database belum siap untuk migrasi (percobaan $i), retry 5 detik..."
-              sleep 5
-            done
-
-            # Pastikan symlink storage aktif
-            docker compose exec -T app php artisan storage:link >/dev/null 2>&1 || true
-
-            # Restart queue worker untuk memuat kode terbaru
-            docker compose exec -T app php artisan queue:restart
-
-            # Bersihkan image dangling agar disk VPS tidak penuh
-            docker image prune -f >/dev/null 2>&1 || true
-
-            echo "Deployment selesai!"
+            echo "Koneksi SSH terputus (status 255, percobaan $attempt/3), retry dalam 10 detik..."
+            sleep 10
+          done

@@ -1,11 +1,23 @@
-# Dockerfile
+# Stage 1: Build frontend assets dengan Node.js (tidak ikut ke image produksi)
+FROM node:20-alpine AS assets
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+
+ARG VITE_CLOUDFLARE_TURNSTILE_SITE_KEY
+RUN cp .env.example .env && \
+    VITE_CLOUDFLARE_TURNSTILE_SITE_KEY="${VITE_CLOUDFLARE_TURNSTILE_SITE_KEY}" npm run build
+
+# Stage 2: Runtime PHP 8.3 + Nginx + Supervisor
 FROM php:8.3-fpm-alpine
 
-# Install dependencies sistem
+# Install dependencies sistem (tanpa nodejs/npm)
 RUN apk add --no-cache \
     nginx \
-    nodejs \
-    npm \
     curl \
     zip \
     unzip \
@@ -37,21 +49,18 @@ COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www/html
 
-# Copy file project
+# Cache layer vendor Composer berdasarkan composer.json & composer.lock
+COPY composer.json composer.lock ./
+RUN composer install --optimize-autoloader --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
+
+# Copy file project & hasil build Vite dari stage assets
 COPY . .
+COPY --from=assets /app/public/build /var/www/html/public/build
 
-# Install & build frontend assets
-# Copy .env.example as .env agar Vite bisa membaca variabel VITE_* saat build
-ARG VITE_CLOUDFLARE_TURNSTILE_SITE_KEY
-RUN cp .env.example .env
-RUN npm install
-RUN VITE_CLOUDFLARE_TURNSTILE_SITE_KEY="${VITE_CLOUDFLARE_TURNSTILE_SITE_KEY}" npm run build
-
-# Install dependencies Laravel
-RUN composer install --optimize-autoloader --no-dev
-
-# Set permission
-RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
+# Siapkan .env build-time & generate autoload + package discovery Laravel
+RUN cp .env.example .env && \
+    composer dump-autoload --optimize --no-dev --no-interaction && \
+    chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
 
 # Copy konfigurasi Nginx dan Supervisor
 COPY docker/nginx.conf /etc/nginx/nginx.conf
