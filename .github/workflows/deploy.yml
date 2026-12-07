@@ -146,14 +146,16 @@ jobs:
           script: |
             set -e
 
-            echo "=== GHCR LOGIN ==="
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            echo "=== ENTER PROJECT ==="
+            cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
 
-            echo "=== DOCKER PULL ==="
-            docker pull ghcr.io/${{ github.repository }}:latest
+            echo "=== COMPOSE CONFIG VALIDATION ==="
+            docker compose config -q
 
-            echo "=== PULL SUCCESS ==="
-            docker image inspect ghcr.io/${{ github.repository }}:latest --format '{{.Id}}'
+            echo "=== COMPOSE SERVICES ==="
+            docker compose config --services
+
+            echo "=== COMPOSE CONFIG SUCCESS ==="
 
       - name: Deploy via SSH (attempt 2)
         id: deploy2
