@@ -146,29 +146,50 @@ jobs:
           script: |
             set -e
 
+            echo "=== ENTER PROJECT ==="
             cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
 
-            echo "=== RUNNING CONTAINER IMAGE IDs ==="
-            docker inspect cafe_job cafe_job_worker \
-              --format '{{.Name}} -> {{.Image}}'
+            echo "=== GHCR LOGIN ==="
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
-            echo "=== OLD IMAGE ==="
-            docker image inspect sha256:d49187bfd1792a96cb8598131fa33ea2a141502e485493360e248960796fd039 \
-              --format 'ID={{.Id}} SIZE={{.Size}} CREATED={{.Created}}'
+            echo "=== PULL LATEST APP IMAGE ==="
+            docker compose pull app worker
 
-            echo "=== NEW IMAGE ==="
-            docker image inspect sha256:637abc700765c59e0d9834296aba7ece7e01ca45d5475d76e5a7560f3b994fbc \
-              --format 'ID={{.Id}} SIZE={{.Size}} CREATED={{.Created}}'
+            echo "=== UPDATE APP AND WORKER ==="
+            docker compose up -d --no-deps app worker
 
-            echo "=== CONTAINER RESOURCE USAGE ==="
-            docker stats --no-stream cafe_job cafe_job_worker cafe_job_redis
+            echo "=== WAIT FOR LARAVEL ==="
+            for i in $(seq 1 30); do
+              if docker compose exec -T app php artisan about >/dev/null 2>&1; then
+                echo "Laravel is ready"
+                break
+              fi
 
-            echo "=== FINAL RESOURCE CHECK ==="
-            df -h /
-            free -h
-            docker system df
+              if [ "$i" -eq 30 ]; then
+                echo "ERROR: Laravel failed to start"
+                docker compose logs --tail=100 app
+                exit 1
+              fi
 
-            echo "=== PRE-DEPLOYMENT CHECK SUCCESS ==="
+              sleep 2
+            done
+
+            echo "=== RUN DATABASE MIGRATIONS ==="
+            docker compose exec -T app php artisan migrate --force --no-interaction
+
+            echo "=== STORAGE LINK ==="
+            docker compose exec -T app php artisan storage:link || true
+
+            echo "=== RESTART QUEUE WORKERS ==="
+            docker compose exec -T app php artisan queue:restart
+
+            echo "=== HTTP HEALTH CHECK ==="
+            curl -fsS http://127.0.0.1:8083/ >/dev/null
+
+            echo "=== FINAL CONTAINER STATUS ==="
+            docker compose ps
+
+            echo "=== DEPLOYMENT SUCCESS ==="
 
       - name: Deploy via SSH (attempt 2)
         id: deploy2
