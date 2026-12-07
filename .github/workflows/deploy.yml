@@ -149,19 +149,20 @@ jobs:
             echo "=== ENTER PROJECT ==="
             cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
 
-            echo "=== COMPOSE CONTAINER STATUS ==="
-            docker compose ps -a
+            echo "=== CAFE CONTAINER IMAGES ==="
+            docker inspect cafe_job cafe_job_worker cofe-job \
+              --format '{{.Name}} -> {{.Config.Image}}'
 
-            echo "=== DISK USAGE ==="
+            echo "=== CAFE RELATED IMAGES ==="
+            docker images --no-trunc \
+              --format 'table {{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}' \
+              | grep -E 'REPOSITORY|website_cofe_job|mysql|redis'
+
+            echo "=== RESOURCE CHECK ==="
             df -h /
-
-            echo "=== MEMORY USAGE ==="
             free -h
 
-            echo "=== DOCKER DISK USAGE ==="
-            docker system df
-
-            echo "=== RESOURCE CHECK SUCCESS ==="
+            echo "=== IMAGE INSPECTION SUCCESS ==="
 
       - name: Deploy via SSH (attempt 2)
         id: deploy2
