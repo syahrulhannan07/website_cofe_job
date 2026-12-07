@@ -52,4 +52,11 @@ return [
     'qr_embedded_min_dimension' => (int) env('NIB_QR_EMBEDDED_MIN_DIMENSION', 60),
     'qr_embedded_max_aspect_ratio' => (float) env('NIB_QR_EMBEDDED_MAX_ASPECT_RATIO', 1.35),
 
+    // Jika zbarimg tersedia, lewati fallback Zxing PHP yang lambat secara default
+    // karena zbarimg sudah memindai gambar penuh dan crop region prioritas.
+    'qr_zxing_fallback_when_zbar' => filter_var(
+        env('NIB_QR_ZXING_FALLBACK_WHEN_ZBAR', false),
+        FILTER_VALIDATE_BOOLEAN
+    ),
+
 ];

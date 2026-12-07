@@ -459,6 +459,10 @@ class NibQrDecoderService
             }
         }
 
+        if ($this->zbarimgAvailable() && ! (bool) config('nib.qr_zxing_fallback_when_zbar', false)) {
+            return null;
+        }
+
         if (! $this->zxingAvailable()) {
             return null;
         }
@@ -522,7 +526,32 @@ class NibQrDecoderService
 
     private function zbarimgAvailable(): bool
     {
-        return NibDocumentContext::binaryAvailable((string) config('nib.zbarimg_path', 'zbarimg'));
+        return NibDocumentContext::binaryAvailable($this->resolveZbarimgBinary());
+    }
+
+    private function resolveZbarimgBinary(): string
+    {
+        $configured = (string) config('nib.zbarimg_path', 'zbarimg');
+
+        if ($this->binaryAvailable($configured)) {
+            return $configured;
+        }
+
+        if (PHP_OS_FAMILY === 'Windows' && $configured === 'zbarimg') {
+            $candidates = [
+                'C:\\msys64\\ucrt64\\bin\\zbarimg.exe',
+                'C:\\msys64\\mingw64\\bin\\zbarimg.exe',
+                'C:\\Program Files (x86)\\ZBar\\bin\\zbarimg.exe',
+            ];
+
+            foreach ($candidates as $candidate) {
+                if ($this->binaryAvailable($candidate)) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return $configured;
     }
 
     private function zxingAvailable(): bool
@@ -569,7 +598,7 @@ class NibQrDecoderService
     }
 
     /**
-     * Render satu halaman PDF menjadi gambar PNG pada DPI tertentu via pdftoppm.
+     * Render satu halaman PDF menjadi gambar JPEG pada DPI tertentu via pdftoppm.
      */
     private function renderPage(string $pdfPath, string $tempDir, int $dpi, int $pageNumber): ?string
     {
@@ -578,10 +607,11 @@ class NibQrDecoderService
 
         $process = new Process([
             $pdftoppmBin,
+            '-gray',
             '-f', (string) $pageNumber,
             '-l', (string) $pageNumber,
             '-r', (string) $dpi,
-            '-png',
+            '-jpeg',
             $pdfPath,
             $prefix,
         ]);
@@ -592,7 +622,7 @@ class NibQrDecoderService
             throw new \RuntimeException('pdftoppm gagal: '.$process->getErrorOutput());
         }
 
-        $files = glob($prefix.'-*.png') ?: [];
+        $files = glob($prefix.'-*.jpg') ?: [];
         if (count($files) === 0) {
             return null;
         }
@@ -687,17 +717,118 @@ class NibQrDecoderService
                 });
 
                 $selectedCandidates = $maxImages > 0 ? array_slice($candidates, 0, $maxImages) : $candidates;
-                $pages = array_column($selectedCandidates, 'page');
-                $minPage = min($pages);
-                $maxPage = max($pages);
-                $extraArgs = ['-f', (string) $minPage, '-l', (string) $maxPage];
             }
 
-            $process = new Process(array_merge(
-                [$pdfimagesBin, '-png', '-p'],
-                $extraArgs,
-                [$pdfPath, $prefix]
-            ));
+            // Jika daftar kandidat diketahui, ekstrak bertahap per halaman (mulai halaman
+            // dengan kandidat terbaik) agar halaman berikutnya tidak perlu diekstrak bila QR
+            // sudah ditemukan di halaman awal.
+            if ($selectedCandidates !== null) {
+                $candidatesByPage = [];
+                foreach ($selectedCandidates as $candidate) {
+                    $candidatesByPage[(int) $candidate['page']][] = $candidate;
+                }
+
+                $extractionSucceeded = false;
+                $extractDurationMs = 0.0;
+
+                foreach ($candidatesByPage as $targetPage => $pageCandidates) {
+                    $pageExtractStart = NibScreeningMetrics::start();
+                    $pagePrefix = $tempDir.DIRECTORY_SEPARATOR.'emb_p'.$targetPage;
+                    $process = new Process([
+                        $pdfimagesBin,
+                        '-png',
+                        '-p',
+                        '-f', (string) $targetPage,
+                        '-l', (string) $targetPage,
+                        $pdfPath,
+                        $pagePrefix,
+                    ]);
+                    $process->setTimeout(self::PDFIMAGES_TIMEOUT);
+                    $process->run();
+
+                    $pageFiles = [];
+                    if ($process->isSuccessful()) {
+                        $extractionSucceeded = true;
+                        $pageFiles = glob($pagePrefix.'-*.png') ?: [];
+                    }
+
+                    $pageSelected = count($pageFiles) > 0
+                        ? $this->matchEmbeddedCandidateFiles($pageFiles, $pageCandidates, count($pageCandidates))
+                        : [];
+
+                    $extractDurationMs += NibScreeningMetrics::durationMs($pageExtractStart);
+                    $files = array_merge($files, $pageFiles);
+                    $selectedFiles = array_merge($selectedFiles, $pageSelected);
+
+                    if (count($pageSelected) === 0) {
+                        continue;
+                    }
+
+                    $hit = $this->scanEmbeddedCandidateFiles(
+                        $pageSelected,
+                        $pageCount,
+                        $attempted,
+                        $unreadable,
+                        $processed
+                    );
+
+                    if ($hit !== null) {
+                        NibScreeningMetrics::log('qr_embedded_extract', $extractStart, [
+                            'total_images_extracted' => count($files),
+                            'total_images_selected' => count($selectedFiles),
+                            'extract_process_ms' => round($extractDurationMs, 2),
+                        ]);
+
+                        $this->logEmbeddedPrescanSummary(
+                            $files,
+                            $selectedFiles,
+                            $attempted,
+                            $unreadable,
+                            $processed,
+                            true,
+                            $hit['decode_method'],
+                            'qr_found'
+                        );
+
+                        $this->currentImageIndex = null;
+
+                        return $hit;
+                    }
+                }
+
+                NibScreeningMetrics::log('qr_embedded_extract', $extractStart, [
+                    'total_images_extracted' => count($files),
+                    'total_images_selected' => count($selectedFiles),
+                    'extract_process_ms' => round($extractDurationMs, 2),
+                ]);
+
+                $stopReason = count($selectedFiles) === 0
+                    ? ($extractionSucceeded ? 'no_images_extracted' : 'extraction_failed')
+                    : 'all_images_processed';
+
+                $this->logEmbeddedPrescanSummary(
+                    $files,
+                    $selectedFiles,
+                    $attempted,
+                    $unreadable,
+                    $processed,
+                    false,
+                    null,
+                    $stopReason
+                );
+
+                $this->currentImageIndex = null;
+
+                return null;
+            }
+
+            $process = new Process([
+                $pdfimagesBin,
+                '-png',
+                '-p',
+                $pdfPath,
+                $prefix,
+            ]);
             $process->setTimeout(self::PDFIMAGES_TIMEOUT);
             $process->run();
 
@@ -706,11 +837,7 @@ class NibQrDecoderService
                 $files = glob($tempDir.DIRECTORY_SEPARATOR.'emb-*.png') ?: [];
             }
 
-            if ($selectedCandidates !== null && count($files) > 0) {
-                $selectedFiles = $this->matchEmbeddedCandidateFiles($files, $selectedCandidates, $maxImages);
-            } else {
-                $selectedFiles = $maxImages > 0 ? array_slice($files, 0, $maxImages) : $files;
-            }
+            $selectedFiles = $maxImages > 0 ? array_slice($files, 0, $maxImages) : $files;
 
             NibScreeningMetrics::log('qr_embedded_extract', $extractStart, [
                 'total_images_extracted' => count($files),
@@ -732,97 +859,29 @@ class NibQrDecoderService
                 return null;
             }
 
-            foreach ($selectedFiles as $index => $file) {
-                $this->currentImageIndex = $index;
-                $attempted++;
+            $hit = $this->scanEmbeddedCandidateFiles(
+                $selectedFiles,
+                $pageCount,
+                $attempted,
+                $unreadable,
+                $processed
+            );
 
-                if ($this->zbarimgAvailable()) {
-                    $zbarResult = $this->decodeWithZbarimgInstrumented($file, 'embedded_image:zbarimg');
-                    if ($zbarResult['found']) {
-                        $processed++;
-                        $this->logEmbeddedPrescanSummary(
-                            $files,
-                            $selectedFiles,
-                            $attempted,
-                            $unreadable,
-                            $processed,
-                            true,
-                            $zbarResult['method'],
-                            'qr_found'
-                        );
-                        $this->currentImageIndex = null;
+            if ($hit !== null) {
+                $this->logEmbeddedPrescanSummary(
+                    $files,
+                    $selectedFiles,
+                    $attempted,
+                    $unreadable,
+                    $processed,
+                    true,
+                    $hit['decode_method'],
+                    'qr_found'
+                );
 
-                        return [
-                            'status' => self::STATUS_QR_FOUND,
-                            'page_count' => $pageCount,
-                            'qr_found' => true,
-                            'decoded_content' => $zbarResult['content'],
-                            'page_number' => $this->embeddedImagePageNumber($file),
-                            'error' => null,
-                            'decode_method' => $zbarResult['method'],
-                            'render_dpi' => null,
-                        ];
-                    }
-                }
+                $this->currentImageIndex = null;
 
-                $imageBytes = @file_get_contents($file);
-
-                if ($imageBytes === false) {
-                    $unreadable++;
-
-                    NibScreeningMetrics::log('qr_embedded_image', NibScreeningMetrics::start(), [
-                        'image_index' => $index,
-                        'image_bytes' => 0,
-                        'image_width' => null,
-                        'image_height' => null,
-                        'image_found' => false,
-                        'image_strategy_found' => null,
-                        'image_unreadable' => true,
-                        'stage' => 'qr_embedded_image',
-                    ]);
-
-                    continue;
-                }
-
-                if (! $this->zxingAvailable()) {
-                    $processed++;
-
-                    continue;
-                }
-
-                $decoded = $this->decodeEmbeddedImageBytes($imageBytes);
-
-                if ($decoded['unreadable']) {
-                    $unreadable++;
-                } else {
-                    $processed++;
-                }
-
-                if ($decoded['found']) {
-                    $this->logEmbeddedPrescanSummary(
-                        $files,
-                        $selectedFiles,
-                        $attempted,
-                        $unreadable,
-                        $processed,
-                        true,
-                        $decoded['method'],
-                        'qr_found'
-                    );
-
-                    $this->currentImageIndex = null;
-
-                    return [
-                        'status' => self::STATUS_QR_FOUND,
-                        'page_count' => $pageCount,
-                        'qr_found' => true,
-                        'decoded_content' => $decoded['content'],
-                        'page_number' => $this->embeddedImagePageNumber($file),
-                        'error' => null,
-                        'decode_method' => $decoded['method'],
-                        'render_dpi' => null,
-                    ];
-                }
+                return $hit;
             }
 
             $this->logEmbeddedPrescanSummary(
@@ -861,6 +920,118 @@ class NibQrDecoderService
         } finally {
             $this->cleanupTempDir($tempDir);
         }
+    }
+
+    /**
+     * Pindai daftar file gambar tertanam yang sudah diekstrak; hentikan segera
+     * begitu QR ditemukan.
+     *
+     * @param  list<string>  $candidateFiles
+     */
+    private function scanEmbeddedCandidateFiles(
+        array $candidateFiles,
+        int $pageCount,
+        int &$attempted,
+        int &$unreadable,
+        int &$processed
+    ): ?array {
+        $hasZbar = $this->zbarimgAvailable();
+        $allowZxingFallback = ! $hasZbar || (bool) config('nib.qr_zxing_fallback_when_zbar', false);
+
+        if ($hasZbar && count($candidateFiles) > 1) {
+            $this->currentImageIndex = $attempted;
+            $attempted += count($candidateFiles);
+            $zbarResult = $this->decodeWithZbarimgBatchInstrumented($candidateFiles, 'embedded_image:zbarimg');
+            $processed += count($candidateFiles);
+
+            if ($zbarResult['found']) {
+                return [
+                    'status' => self::STATUS_QR_FOUND,
+                    'page_count' => $pageCount,
+                    'qr_found' => true,
+                    'decoded_content' => $zbarResult['content'],
+                    'page_number' => $this->embeddedImagePageNumber($candidateFiles[0]),
+                    'error' => null,
+                    'decode_method' => $zbarResult['method'],
+                    'render_dpi' => null,
+                ];
+            }
+
+            if (! $allowZxingFallback || ! $this->zxingAvailable()) {
+                return null;
+            }
+        }
+
+        foreach ($candidateFiles as $file) {
+            $this->currentImageIndex = $attempted;
+            $attempted++;
+
+            if ($hasZbar && count($candidateFiles) === 1) {
+                $zbarResult = $this->decodeWithZbarimgInstrumented($file, 'embedded_image:zbarimg');
+                if ($zbarResult['found']) {
+                    $processed++;
+
+                    return [
+                        'status' => self::STATUS_QR_FOUND,
+                        'page_count' => $pageCount,
+                        'qr_found' => true,
+                        'decoded_content' => $zbarResult['content'],
+                        'page_number' => $this->embeddedImagePageNumber($file),
+                        'error' => null,
+                        'decode_method' => $zbarResult['method'],
+                        'render_dpi' => null,
+                    ];
+                }
+            }
+
+            if (! $allowZxingFallback || ! $this->zxingAvailable()) {
+                $processed++;
+
+                continue;
+            }
+
+            $imageBytes = @file_get_contents($file);
+
+            if ($imageBytes === false) {
+                $unreadable++;
+
+                NibScreeningMetrics::log('qr_embedded_image', NibScreeningMetrics::start(), [
+                    'image_index' => $this->currentImageIndex,
+                    'image_bytes' => 0,
+                    'image_width' => null,
+                    'image_height' => null,
+                    'image_found' => false,
+                    'image_strategy_found' => null,
+                    'image_unreadable' => true,
+                    'stage' => 'qr_embedded_image',
+                ]);
+
+                continue;
+            }
+
+            $decoded = $this->decodeEmbeddedImageBytes($imageBytes);
+
+            if ($decoded['unreadable']) {
+                $unreadable++;
+            } else {
+                $processed++;
+            }
+
+            if ($decoded['found']) {
+                return [
+                    'status' => self::STATUS_QR_FOUND,
+                    'page_count' => $pageCount,
+                    'qr_found' => true,
+                    'decoded_content' => $decoded['content'],
+                    'page_number' => $this->embeddedImagePageNumber($file),
+                    'error' => null,
+                    'decode_method' => $decoded['method'],
+                    'render_dpi' => null,
+                ];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -1442,6 +1613,7 @@ class NibQrDecoderService
                 [0, max(0, $h - $tileH)],
             ];
 
+            $cropPaths = [];
             foreach ($coords as $idx => [$x, $y]) {
                 $rw = min($tileW, $w - $x);
                 $rh = min($tileH, $h - $y);
@@ -1451,11 +1623,14 @@ class NibQrDecoderService
 
                 $crop = imagecreatetruecolor($rw, $rh);
                 imagecopy($crop, $gd, 0, 0, $x, $y, $rw, $rh);
-                $cropPath = $cropDir.DIRECTORY_SEPARATOR.'zbar_crop_'.$idx.'.png';
-                imagepng($crop, $cropPath);
+                $cropPath = $cropDir.DIRECTORY_SEPARATOR.'zbar_crop_'.$idx.'.jpg';
+                imagejpeg($crop, $cropPath, 90);
                 imagedestroy($crop);
+                $cropPaths[] = $cropPath;
+            }
 
-                $res = $this->decodeWithZbarimgInstrumented($cropPath, 'page_render:zbarimg_region');
+            if (count($cropPaths) > 0) {
+                $res = $this->decodeWithZbarimgBatchInstrumented($cropPaths, 'page_render:zbarimg_region');
                 if ($res['found']) {
                     return $res;
                 }
@@ -1469,19 +1644,31 @@ class NibQrDecoderService
     }
 
     /**
-     * Jalankan zbarimg dengan pencatatan metrik `qr_strategy`.
+     * Jalankan zbarimg untuk satu gambar dengan pencatatan metrik `qr_strategy`.
      *
      * @return array{found: bool, content: string|null, unreadable: bool, method: string|null}
      */
     private function decodeWithZbarimgInstrumented(string $imagePath, string $method): array
     {
+        return $this->decodeWithZbarimgBatchInstrumented([$imagePath], $method);
+    }
+
+    /**
+     * Jalankan zbarimg secara batch untuk satu atau lebih gambar dalam satu proses.
+     *
+     * @param  list<string>  $imagePaths
+     * @return array{found: bool, content: string|null, unreadable: bool, method: string|null}
+     */
+    private function decodeWithZbarimgBatchInstrumented(array $imagePaths, string $method): array
+    {
         $startedAt = NibScreeningMetrics::start();
-        $result = $this->runZbarimgDecode($imagePath, $method);
+        $result = $this->runZbarimgBatchDecode($imagePaths, $method);
 
         $strategyContext = [
             'strategy' => $method,
             'found' => $result['found'],
             'unreadable' => $result['unreadable'],
+            'batch_size' => count($imagePaths),
         ];
         if (str_starts_with($method, 'embedded_image:') && $this->currentImageIndex !== null) {
             $strategyContext['image_index'] = $this->currentImageIndex;
@@ -1499,22 +1686,38 @@ class NibQrDecoderService
      */
     private function runZbarimgDecode(string $imagePath, string $method): array
     {
-        $zbarimgBin = (string) config('nib.zbarimg_path', 'zbarimg');
+        return $this->runZbarimgBatchDecode([$imagePath], $method);
+    }
+
+    /**
+     * Dekode QR menggunakan native binary `zbarimg` (~5-30 ms) untuk satu atau lebih file.
+     *
+     * @param  list<string>  $imagePaths
+     * @return array{found: bool, content: string|null, unreadable: bool, method: string|null}
+     */
+    private function runZbarimgBatchDecode(array $imagePaths, string $method): array
+    {
+        if (count($imagePaths) === 0) {
+            return ['found' => false, 'content' => null, 'unreadable' => false, 'method' => null];
+        }
+
+        $zbarimgBin = $this->resolveZbarimgBinary();
 
         try {
-            $process = new Process([
+            $process = new Process(array_merge([
                 $zbarimgBin,
                 '--raw',
                 '-q',
                 '--oneshot',
                 '-Sdisable',
                 '-Sqrcode.enable',
-                $imagePath,
-            ]);
+            ], $imagePaths));
             $process->setTimeout(10);
             $process->run();
 
-            if ($process->isSuccessful()) {
+            // Saat batch berisi gambar tanpa QR + gambar ber-QR, zbarimg tetap
+            // menulis hasil ke stdout meski exit code bisa 4 (sebagian tanpa QR).
+            if ($process->isSuccessful() || $process->getExitCode() === 4) {
                 $content = trim($process->getOutput());
                 if ($content !== '') {
                     return [
@@ -1600,13 +1803,14 @@ class NibQrDecoderService
     }
 
     /**
-     * Ekstrak nomor halaman dari nama file hasil pdfimages -p (emb-001-003.png).
+     * Ekstrak nomor halaman dari nama file hasil pdfimages -p (emb-001-003.png
+     * atau emb_p1-001-003.png).
      */
     private function embeddedImagePageNumber(string $path): int
     {
         $basename = basename($path);
 
-        if (preg_match('/emb-(\d+)-\d+\.png$/i', $basename, $matches)) {
+        if (preg_match('/emb(?:_p\d+)?-(\d+)-\d+\.png$/i', $basename, $matches)) {
             return (int) $matches[1];
         }
 

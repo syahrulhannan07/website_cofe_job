@@ -22,6 +22,9 @@ class NibQrDecoderEmbeddedPrescanTest extends TestCase
     {
         parent::setUp();
 
+        \App\Services\Nib\NibDocumentContext::clearBinaryCache();
+        Config::set('nib.zbarimg_path', '__disabled_for_zxing_prescan_test__');
+
         $this->loggedEvents = [];
         $this->fakeDir = '';
         $this->throwOnStrategy = false;
@@ -44,6 +47,8 @@ class NibQrDecoderEmbeddedPrescanTest extends TestCase
 
     protected function tearDown(): void
     {
+        \App\Services\Nib\NibDocumentContext::clearBinaryCache();
+
         if ($this->fakeDir !== '') {
             $this->deleteTree($this->fakeDir);
         }
