@@ -234,6 +234,8 @@ jobs:
               -i ~/.ssh/deploy_key \
               -o BatchMode=yes \
               -o StrictHostKeyChecking=accept-new \
+              -o KexAlgorithms=curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256 \
+              -o HostKeyAlgorithms=ssh-ed25519,rsa-sha2-512,rsa-sha2-256 \
               -o ConnectTimeout=30 \
               -o ConnectionAttempts=2 \
               -o ServerAliveInterval=15 \
