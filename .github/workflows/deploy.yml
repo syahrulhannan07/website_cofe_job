@@ -144,20 +144,15 @@ jobs:
           timeout: 60s
           command_timeout: 15m
           script: |
-            echo "=== SSH TEST ==="
-            whoami
-            pwd
+            set -e
 
-            echo "=== PROJECT DIRECTORY ==="
-            cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
-            pwd
+            echo "=== GHCR LOGIN ==="
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
-            echo "=== DOCKER VERSION ==="
-            docker --version
-            docker compose version
+            echo "=== CHECK PROJECT IMAGE ==="
+            docker image inspect ghcr.io/${{ github.repository }}:latest
 
-            echo "=== RUNNING CONTAINERS ==="
-            docker ps --format "table {{.Names}}\t{{.Status}}"
+            echo "=== GHCR TEST SUCCESS ==="
 
       - name: Deploy via SSH (attempt 2)
         id: deploy2
