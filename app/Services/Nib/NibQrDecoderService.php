@@ -638,10 +638,6 @@ class NibQrDecoderService
     {
         $pdfimagesBin = $this->resolvePdfimagesBinary();
 
-        if (! $this->binaryAvailable($pdfimagesBin)) {
-            return null;
-        }
-
         $maxImages = (int) config('nib.qr_embedded_max_images', 10);
         $tempDir = $this->createTempDir();
 
