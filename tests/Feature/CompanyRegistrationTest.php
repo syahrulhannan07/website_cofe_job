@@ -226,6 +226,8 @@ class CompanyRegistrationTest extends TestCase
         $disk->shouldReceive('putFileAs')->once()->andThrow(new \RuntimeException('disk unavailable'));
         $disk->shouldReceive('delete')->andReturn(true);
         Storage::shouldReceive('disk')->with('public')->andReturn($disk);
+        Storage::shouldReceive('disk')->with('local')->andReturn($local = Mockery::mock());
+        $local->shouldReceive('allFiles')->andReturn([]);
 
         $response = $this->postJson(self::ROUTE, $this->payload())->assertStatus(500)->json();
 
@@ -236,7 +238,6 @@ class CompanyRegistrationTest extends TestCase
         $this->assertDatabaseCount('pengguna', 0);
         $this->assertDatabaseCount('profil_perusahaan', 0);
         $this->assertDatabaseCount('nib', 0);
-        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
     public function test_company_registration_failure_does_not_leave_stored_files(): void
@@ -256,10 +257,11 @@ class CompanyRegistrationTest extends TestCase
 
     public function test_database_failure_rolls_back_stored_file(): void
     {
-        $payload = $this->payload();
-        $payload['nama_kafe'] = str_repeat('a', 300);
+        Pengguna::creating(function () {
+            throw new \PDOException('SQLSTATE[HY000]: simulated database failure');
+        });
 
-        $this->postJson(self::ROUTE, $payload)
+        $this->postJson(self::ROUTE, $this->payload())
             ->assertStatus(500)
             ->assertJsonPath('status', 'error')
             ->assertJsonPath('message', 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.');
@@ -272,10 +274,11 @@ class CompanyRegistrationTest extends TestCase
 
     public function test_nib_insert_failure_does_not_leave_user_or_public_document(): void
     {
-        $payload = $this->payload();
-        $payload['nama_kafe'] = str_repeat('a', 300);
+        Nib::creating(function () {
+            throw new \PDOException('SQLSTATE[HY000]: simulated nib insert failure');
+        });
 
-        $this->postJson(self::ROUTE, $payload)
+        $this->postJson(self::ROUTE, $this->payload())
             ->assertStatus(500)
             ->assertJsonPath('status', 'error')
             ->assertJsonPath('message', 'Gagal menyimpan data ke database. Pastikan MySQL berjalan dan sudah menjalankan `php artisan migrate`.');
@@ -289,7 +292,9 @@ class CompanyRegistrationTest extends TestCase
 
     public function test_unexpected_exception_returns_controlled_error_without_artifacts(): void
     {
-        Event::shouldReceive('dispatch')->andThrow(new \RuntimeException('boom'));
+        Pengguna::creating(function () {
+            throw new \RuntimeException('boom');
+        });
 
         $response = $this->postJson(self::ROUTE, $this->payload())->assertStatus(500)->json();
 

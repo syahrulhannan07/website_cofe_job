@@ -62,6 +62,8 @@ class RegistrationOtpTest extends TestCase
     public function test_registrasi_pelamar_berhasil_dengan_otp_valid(): void
     {
         Mail::fake();
+        \Illuminate\Support\Facades\Notification::fake();
+        \Illuminate\Support\Facades\Event::fake();
         $key = 'otp_registrasi:pelamar:' . sha1('pelamar@example.com');
         Cache::put($key, [
             'hash' => Hash::make('123456'),

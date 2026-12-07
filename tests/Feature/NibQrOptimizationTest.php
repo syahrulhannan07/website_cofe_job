@@ -53,8 +53,9 @@ class NibQrOptimizationTest extends TestCase
             $binPath = $this->tempDir.DIRECTORY_SEPARATOR.'fake_zbar.bat';
             file_put_contents($binPath, "@echo off\r\n\"".PHP_BINARY."\" \"$scriptPath\" %*\r\n");
         } else {
-            @chmod($scriptPath, 0755);
-            $binPath = $scriptPath;
+            $binPath = $this->tempDir.DIRECTORY_SEPARATOR.'fake_zbar.sh';
+            file_put_contents($binPath, "#!/bin/sh\n\"".PHP_BINARY."\" \"$scriptPath\" \"$@\"\n");
+            @chmod($binPath, 0755);
         }
 
         Config::set('nib.zbarimg_path', $binPath);
@@ -98,8 +99,9 @@ class NibQrOptimizationTest extends TestCase
             $binPath = $this->tempDir.DIRECTORY_SEPARATOR.'fake_pdfimages_list.bat';
             file_put_contents($binPath, "@echo off\r\n\"".PHP_BINARY."\" \"$scriptPath\" %*\r\n");
         } else {
-            @chmod($scriptPath, 0755);
-            $binPath = $scriptPath;
+            $binPath = $this->tempDir.DIRECTORY_SEPARATOR.'fake_pdfimages_list.sh';
+            file_put_contents($binPath, "#!/bin/sh\n\"".PHP_BINARY."\" \"$scriptPath\" \"$@\"\n");
+            @chmod($binPath, 0755);
         }
 
         $decoder = new NibQrDecoderService;
