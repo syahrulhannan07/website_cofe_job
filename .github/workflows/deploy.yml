@@ -29,7 +29,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "20"
 
       - name: Install NPM dependencies & Build Assets
         run: |
@@ -144,84 +144,13 @@ jobs:
           timeout: 60s
           command_timeout: 15m
           script: |
-            set -eo pipefail
-            exec < /dev/null
-
-            echo "Mulai deployment..."
-
-            # Login ke GHCR
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin >/dev/null 2>&1
-
-            # Masuk ke folder project
-            cd /home/${{ secrets.SERVER_USER }}/RPL2C-kelompok-3
-
-            # Pull image terbaru dengan retry
-            for i in 1 2 3; do
-              if docker pull ghcr.io/${{ github.repository }}:latest; then
-                break
-              fi
-              echo "Pull image gagal (percobaan $i), retry 10 detik..."
-              sleep 10
-              if [ "$i" -eq 3 ]; then
-                exit 1
-              fi
-            done
-
-            # Update container tanpa downtime besar (retry jika pull image dependency gagal sementara)
-            for i in 1 2 3; do
-              if docker compose up -d --remove-orphans; then
-                break
-              fi
-              echo "docker compose up gagal (percobaan $i), retry 15 detik..."
-              sleep 15
-              if [ "$i" -eq 3 ]; then
-                exit 1
-              fi
-            done
-
-            # Tunggu container siap
-            echo "Menunggu container ready..."
-            for i in 1 2 3 4 5 6 7 8; do
-              if docker compose exec -T app php artisan --version >/dev/null 2>&1; then
-                break
-              fi
-              echo "Container belum siap (percobaan $i), tunggu 5 detik..."
-              sleep 5
-            done
-            if ! docker compose exec -T app php artisan --version >/dev/null 2>&1; then
-              echo "ERROR: Container app tidak siap setelah 40 detik, menghentikan deployment."
-              exit 1
-            fi
-
-            # Jalankan migrasi database dengan retry
-            for i in 1 2 3 4 5 6; do
-              if docker compose exec -T app php artisan migrate --force --no-interaction; then
-                break
-              fi
-              echo "Migrasi gagal (percobaan $i), retry 5 detik..."
-              sleep 5
-              if [ "$i" -eq 6 ]; then
-                echo "ERROR: Migrasi database gagal setelah 6 percobaan, menghentikan deployment."
-                exit 1
-              fi
-            done
-            docker compose exec -T app php artisan storage:link >/dev/null 2>&1 || true
-
-            # Restart queue worker untuk memuat kode terbaru
-            docker compose exec -T app php artisan queue:restart
-
-            # CATATAN: docker image prune -f DIBATALKAN karena VPS digunakan bersama proyek lain
-            # Jangan melakukan pembersihan image Docker secara global
-
-            echo "Deployment selesai!"
-
-      - name: Wait before retry deploy
-        if: steps.deploy1.outcome == 'failure'
-        run: sleep 30
+            echo "SSH_COMMAND_OK"
+            whoami
+            pwd
 
       - name: Deploy via SSH (attempt 2)
         id: deploy2
-        if: steps.deploy1.outcome == 'failure'
+        if: false
         continue-on-error: true
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -308,7 +237,7 @@ jobs:
         run: sleep 30
 
       - name: Deploy via SSH (attempt 3)
-        if: steps.deploy1.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        if: false
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SERVER_HOST }}
