@@ -19,7 +19,6 @@ use App\Enums\StatusScreening;
 
 class RegisterController extends Controller
 {
-
     public function daftarPelamar(Request $request)
     {
         // 1. Validasi input
