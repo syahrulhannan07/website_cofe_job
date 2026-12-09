@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import iconCheck from '../../../aset/melamar/cirkelcek.svg';
 import iconKembali from '../../../aset/melamar/iconkembali.svg';
-import iconSent from '../../../aset/melamar/Sent.png';
 import layananLamaran from '../../../layanan/layananLamaran';
 import { FACE_OVAL, isFaceInsideOval } from '../../../layanan/deteksiPosisiWajah';
 import { createFaceDetector } from '../../../layanan/detektorWajah';
@@ -68,7 +67,6 @@ const FaceOval = ({ className = '', state = SENSOR_STATES.ALIGNING }) => {
 };
 
 const Step5FaceVerification = ({
-    onKirimLamaran,
     onVerifiedResult,
     onBack,
     profilePhoto,
@@ -76,6 +74,7 @@ const Step5FaceVerification = ({
     sedangMengirim = false,
     verifyFace,
     mode = 'lamaran',
+    autoSubmit = false,
 }) => {
     const isAttendance = mode === 'presensi';
     const videoRef = useRef(null);
@@ -272,9 +271,8 @@ const Step5FaceVerification = ({
             if (session !== sessionRef.current) return;
             const isMatch = response.status === 'success';
 
-            setScanResult(isMatch
-                ? { success: true }
-                : getVerificationFailure(response));
+            const failure = isMatch ? null : getVerificationFailure(response, 422);
+            setScanResult(isMatch ? { success: true } : failure);
             setScanCount(prev => prev + 1);
 
             if (isMatch) {
@@ -285,17 +283,18 @@ const Step5FaceVerification = ({
             } else {
                 setSensorState(SENSOR_STATES.MISMATCH);
                 if (onVerifiedResult) {
-                    onVerifiedResult(false);
+                    onVerifiedResult(false, { ...failure, alasan: 'gagal' });
                 }
             }
         } catch (err) {
             if (session !== sessionRef.current) return;
             const data = err.response?.data;
-            setScanResult(getVerificationFailure(data, err.response?.status));
+            const failure = getVerificationFailure(data, err.response?.status);
+            setScanResult(failure);
             setScanCount(prev => prev + 1);
             setSensorState(SENSOR_STATES.MISMATCH);
             if (onVerifiedResult) {
-                onVerifiedResult(false);
+                onVerifiedResult(false, { ...failure, alasan: 'gagal' });
             }
         } finally {
             scanInFlightRef.current = false;
@@ -341,7 +340,7 @@ const Step5FaceVerification = ({
         setScanResult(null);
         setDetectionError('');
         setSensorState(SENSOR_STATES.ALIGNING);
-        onVerifiedResult?.(false);
+        onVerifiedResult?.(false, { alasan: 'ulang' });
     };
 
     const handleToggleProfilePreview = () => {
@@ -358,7 +357,9 @@ const Step5FaceVerification = ({
     const resultDescription = scanResult?.success
         ? (isAttendance
                     ? 'Presensi wajah berhasil. Kehadiran Anda telah tercatat dan perusahaan telah diberi tahu bahwa Anda siap diwawancarai.'
-                    : 'Wajah Anda sesuai dengan foto profil. Silakan kirim lamaran untuk menyelesaikan proses.')
+                    : autoSubmit
+                        ? 'Wajah Anda sesuai dengan foto profil. Lamaran sedang dikirim otomatis.'
+                        : 'Wajah Anda sesuai dengan foto profil. Silakan kirim lamaran untuk menyelesaikan proses.')
         : scanResult?.message
             ? scanResult.message
             : scanResult?.error
@@ -377,7 +378,9 @@ const Step5FaceVerification = ({
                 <p className="font-poppins font-medium text-[15px] text-white/90 mt-2 leading-relaxed max-w-3xl">
                     {isAttendance
                         ? 'Lakukan presensi hanya ketika Anda sudah hadir dan siap mengikuti wawancara. Wajah akan dicocokkan dengan foto profil Anda dan kehadiran dicatat setelah verifikasi berhasil.'
-                        : 'Kami akan mencocokkan wajah Anda dengan foto profil untuk memverifikasi identitas sebelum lamaran dikirim.'}
+                        : autoSubmit
+                            ? 'Verifikasi identitas diperlukan untuk mengirim lamaran. Wajah Anda akan dicocokkan dengan foto profil, dan lamaran akan dikirim otomatis jika verifikasi berhasil.'
+                            : 'Kami akan mencocokkan wajah Anda dengan foto profil untuk memverifikasi identitas sebelum lamaran dikirim.'}
                     {' '}Hadapkan wajah ke kamera dan posisikan di dalam bingkai. Pemindaian akan dimulai otomatis.
                 </p>
                 <p className="font-poppins text-xs text-white/90 mt-3 leading-relaxed">
@@ -642,40 +645,6 @@ const Step5FaceVerification = ({
                     )}
                 </AnimatePresence>
 
-                {/* Tombol Utama: JIKA COCOK BISA KLIK KIRIM LAMARAN */}
-                {!isAttendance && <div className="flex flex-col items-center gap-3 w-full max-w-sm">
-                    {sensorState === SENSOR_STATES.MATCHED ? (
-                        <button
-                            type="button"
-                            onClick={onKirimLamaran}
-                            disabled={sedangMengirim}
-                            className="w-full flex items-center justify-center gap-3 px-8 py-4 rounded-xl font-poppins font-bold text-[16px] bg-[#6B8E23] text-white hover:bg-[#59781d] active:scale-[0.98] transition-all shadow-lg shadow-green-600/30 cursor-pointer"
-                        >
-                            {sedangMengirim ? (
-                                <>
-                                    <svg className="animate-spin w-5 h-5 text-white" viewBox="0 0 24 24">
-                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                                    </svg>
-                                    <span>Mengirimkan Lamaran...</span>
-                                </>
-                            ) : (
-                                <>
-                                    <span>Kirim Lamaran Sekarang</span>
-                                    <img src={iconSent} alt="sent" className="w-5 h-5 object-contain" />
-                                </>
-                            )}
-                        </button>
-                    ) : (
-                        <div className="w-full py-3 px-4 bg-[#F5F1EA] border border-[#4B2E2B]/10 rounded-xl text-center">
-                            <p className="font-poppins font-medium text-[13px] text-[#4B2E2B]/80 flex items-center justify-center gap-2">
-                                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                                <span>{sensorState === SENSOR_STATES.SCANNING ? 'Mohon tunggu, wajah Anda sedang diverifikasi.' : 'Selesaikan verifikasi wajah untuk melanjutkan pengiriman lamaran.'}</span>
-                            </p>
-                        </div>
-                    )}
-                </div>}
-
                 {/* Petunjuk Penggunaan */}
                 <div className="w-full max-w-sm">
                     <div className="bg-white rounded-xl border border-[#EAE4DC] p-4 shadow-sm">
@@ -703,18 +672,20 @@ const Step5FaceVerification = ({
                 </div>
             </div>
 
-            {/* Tombol Navigasi Kembali */}
-            <div className="flex items-center justify-end gap-3 mt-2 pt-4 border-t border-[#EAE4DC]">
-                <button
-                    type="button"
-                    onClick={onBack}
-                    disabled={sedangMengirim}
-                    className="flex items-center gap-2 px-4 py-2.5 border-2 border-[#4B2E2B]/10 bg-[#F5F1EA] text-[#4B2E2B] rounded-lg font-poppins font-semibold text-[14px] hover:bg-[#4B2E2B] hover:text-white transition-all duration-300 active:scale-95 disabled:opacity-50 cursor-pointer"
-                >
-                    <img src={iconKembali} alt="" className="w-4 h-4" />
-                    Kembali
-                </button>
-            </div>
+            {/* Tombol Kembali hanya untuk presensi; alur lamaran memakai satu tombol dari halaman induk */}
+            {!autoSubmit && (
+                <div className="flex items-center justify-end gap-3 mt-2 pt-4 border-t border-[#EAE4DC]">
+                    <button
+                        type="button"
+                        onClick={onBack}
+                        disabled={sedangMengirim}
+                        className="flex items-center gap-2 px-4 py-2.5 border-2 border-[#4B2E2B]/10 bg-[#F5F1EA] text-[#4B2E2B] rounded-lg font-poppins font-semibold text-[14px] hover:bg-[#4B2E2B] hover:text-white transition-all duration-300 active:scale-95 disabled:opacity-50 cursor-pointer"
+                    >
+                        <img src={iconKembali} alt="" className="w-4 h-4" />
+                        Kembali
+                    </button>
+                </div>
+            )}
         </div>
     );
 };

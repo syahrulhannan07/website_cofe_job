@@ -1,17 +1,17 @@
 import React from 'react';
 
-const LABEL_STEP = ['Upload Dokumen', 'Pertanyaan', 'Profil', 'Review', 'Verifikasi Wajah'];
+const LABEL_STEP = ['Upload Dokumen', 'Pertanyaan', 'Profil', 'Review'];
 
 const ProgressBar = ({ stepSaatIni }) => {
     return (
         <div className="w-full flex flex-col items-center gap-4 mb-8">
             {/* Label Step */}
             <p className="font-poppins font-semibold text-lg text-[#4B2E2B] text-center">
-                Step {stepSaatIni} of 5
+                Step {stepSaatIni} of 4
             </p>
 
             {/* Indikator dan label berbagi kolom agar tetap sejajar saat teks membungkus. */}
-            <div className="grid grid-cols-5 gap-1.5 sm:gap-3 w-full min-w-0">
+            <div className="grid grid-cols-4 gap-1.5 sm:gap-3 w-full min-w-0">
                 {LABEL_STEP.map((label, idx) => (
                     <div
                         key={label}

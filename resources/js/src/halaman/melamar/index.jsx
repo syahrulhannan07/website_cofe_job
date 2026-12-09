@@ -27,7 +27,7 @@ const STATE_AWAL = {
     },
 };
 
-const TOTAL_STEP = 5;
+const TOTAL_STEP = 4;
 
 const varianAnimasi = {
     masuk: (arah) => ({ opacity: 0, x: arah > 0 ? 60 : -60 }),
@@ -57,6 +57,7 @@ const Melamar = () => {
     const [pertanyaanSeleksi, setPertanyaanSeleksi] = useState([]);
     const [profilePhoto, setProfilePhoto] = useState(null);
     const [faceVerified, setFaceVerified] = useState(false);
+    const [modeVerifikasi, setModeVerifikasi] = useState(false);
 
     useEffect(() => {
         if (!infoLowongan?.id) {
@@ -164,25 +165,29 @@ const Melamar = () => {
             navigate(-1);
             return;
         }
-        // Reset face verification if going back from step 5
-        if (stepSaatIni === 5) {
-            setFaceVerified(false);
-        }
         setStepSaatIni((prev) => Math.max(prev - 1, 1));
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const lanjutKeVerifikasi = () => {
+    // Verifikasi identitas dipicu dari tombol Kirim Lamaran di tahap Review.
+    const mulaiVerifikasi = () => {
         setArahAnimasi(1);
-        setStepSaatIni(5);
+        setGalat('');
+        setFaceVerified(false);
+        setModeVerifikasi(true);
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const handleFaceVerified = async () => {
-        if (!faceVerified) {
-            setGalat('Verifikasi wajah belum berhasil. Pastikan wajah Anda telah terverifikasi sebelum mengirim lamaran.');
-            return;
-        }
+    const batalkanVerifikasi = () => {
+        setArahAnimasi(-1);
+        setGalat('');
+        setFaceVerified(false);
+        setModeVerifikasi(false);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    const kirimLamaranSetelahVerifikasi = async () => {
+        if (sedangMengirim) return;
         setSedangMengirim(true);
         setGalat('');
 
@@ -208,8 +213,34 @@ const Melamar = () => {
         }
     };
 
+    const handleHasilVerifikasi = (isVerified, detail) => {
+        if (detail?.alasan === 'ulang') {
+            setFaceVerified(false);
+            setGalat('');
+            return;
+        }
+        if (isVerified) {
+            setFaceVerified(true);
+            kirimLamaranSetelahVerifikasi();
+            return;
+        }
+        setFaceVerified(false);
+        setGalat(detail?.message || 'Verifikasi identitas gagal. Wajah belum cocok dengan foto profil Anda, sehingga lamaran belum dapat dikirim. Silakan pindai wajah kembali lalu klik Verifikasi Ulang.');
+    };
+
     // ─── Render Komponen Per Step ────────────────────────────────────────────
     const renderStep = () => {
+        if (modeVerifikasi) {
+            return <Step5FaceVerification
+                autoSubmit
+                onVerifiedResult={handleHasilVerifikasi}
+                onBack={batalkanVerifikasi}
+                profilePhoto={profilePhoto}
+                idLamaran={idLamaran}
+                sedangMengirim={sedangMengirim}
+            />;
+        }
+
         switch (stepSaatIni) {
             case 1:
                 return <Step1Upload
@@ -232,7 +263,7 @@ const Melamar = () => {
             case 4:
                 return <Step4Review
                     formData={formData}
-                    onKirim={lanjutKeVerifikasi}
+                    onKirim={mulaiVerifikasi}
                     sedangMengirim={sedangMengirim}
                     dokumenWajib={dokumenWajib}
                     pertanyaanSeleksi={pertanyaanSeleksi}
@@ -241,15 +272,6 @@ const Melamar = () => {
                         setStepSaatIni(3);
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                />;
-            case 5:
-                return <Step5FaceVerification
-                    onKirimLamaran={handleFaceVerified}
-                    onVerifiedResult={(isVerified) => setFaceVerified(isVerified)}
-                    onBack={kembali}
-                    profilePhoto={profilePhoto}
-                    idLamaran={idLamaran}
-                    sedangMengirim={sedangMengirim}
                 />;
             default: return null;
         }
@@ -345,8 +367,8 @@ const Melamar = () => {
 
             {/* Konten Utama */}
             <main className="flex-1 w-full max-w-4xl mx-auto px-4 py-6 flex flex-col">
-                {/* Progress Bar */}
-                <ProgressBar stepSaatIni={stepSaatIni} />
+                {/* Progress Bar — disembunyikan saat panel verifikasi identitas tampil */}
+                {!modeVerifikasi && <ProgressBar stepSaatIni={stepSaatIni} />}
 
                 {/* Pesan Galat */}
                 <AnimatePresence>
@@ -368,7 +390,7 @@ const Melamar = () => {
                 <div className="relative overflow-hidden flex-1">
                     <AnimatePresence mode="wait" custom={arahAnimasi}>
                         <motion.div
-                            key={stepSaatIni}
+                            key={modeVerifikasi ? 'verifikasi' : stepSaatIni}
                             custom={arahAnimasi}
                             variants={varianAnimasi}
                             initial="masuk"
@@ -402,25 +424,27 @@ const Melamar = () => {
                     </div>
                 )}
 
-                {/* Tombol Navigasi Step 4 (Review) */}
+                {/* Tombol Navigasi Step 4 (Review) dan panel verifikasi identitas */}
                 {stepSaatIni === 4 && (
                     <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 mt-8">
                         <button
-                            onClick={kembali}
+                            onClick={modeVerifikasi ? batalkanVerifikasi : kembali}
                             className="flex items-center justify-center gap-2 px-4 py-2.5 border-2 border-[#4B2E2B]/10 bg-[#F5F1EA] text-[#4B2E2B] rounded-lg font-poppins font-semibold text-[14px] hover:bg-[#4B2E2B] hover:text-white transition-all duration-300 active:scale-95"
                         >
                             <img src={iconKembali} alt="back" className="w-4 h-4" />
                             Kembali
                         </button>
 
-                        <button
-                            onClick={lanjutKeVerifikasi}
-                            disabled={sedangMengirim}
-                            className="flex min-w-0 items-center justify-center gap-2 px-4 sm:px-5 py-2.5 bg-[#4B2E2B] text-white rounded-lg font-poppins font-semibold text-[13px] sm:text-[14px] hover:bg-[#3d2523] transform transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                            Lanjut
-                            <img src={iconLanjut} alt="next" className="w-4 h-4 object-contain" />
-                        </button>
+                        {!modeVerifikasi && (
+                            <button
+                                onClick={mulaiVerifikasi}
+                                disabled={sedangMengirim}
+                                className="flex min-w-0 items-center justify-center gap-2 px-4 sm:px-5 py-2.5 bg-[#4B2E2B] text-white rounded-lg font-poppins font-semibold text-[13px] sm:text-[14px] hover:bg-[#3d2523] transform transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                                Kirim Lamaran
+                                <img src={iconSent} alt="kirim" className="w-4 h-4 object-contain" />
+                            </button>
+                        )}
                     </div>
                 )}
             </main>
