@@ -14,6 +14,7 @@ window.Echo = new Echo({
     wssPort: import.meta.env.VITE_REVERB_PORT ?? 8080,
     forceTLS: (import.meta.env.VITE_REVERB_SCHEME ?? 'https') === 'https',
     enabledTransports: ['ws', 'wss'],
+    wsPath: '/reverb',
     authEndpoint: '/broadcasting/auth',
     authorizer: (channel, options) => {
         return {

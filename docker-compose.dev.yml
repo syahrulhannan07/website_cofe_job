@@ -1,5 +1,6 @@
 services:
   app:
+    image: cofe-job-dev:local
     build:
       context: .
       dockerfile: Dockerfile
@@ -8,16 +9,19 @@ services:
     volumes:
       - ./:/var/www/html
     env_file:
-      - .env
+      - .env.docker
     depends_on:
-      - db
-      - redis
-    command: >
-      sh -c "composer install --no-interaction &&
-             php artisan config:clear &&
-             php artisan cache:clear &&
-             php artisan migrate --force &&
-             php artisan serve --host=0.0.0.0 --port=8000"
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command:
+      - php
+      - artisan
+      - serve
+      - --host=0.0.0.0
+      - --port=8000
+      - --no-reload
     restart: unless-stopped
 
   db:
@@ -25,10 +29,18 @@ services:
     ports:
       - "3306:3306"
     environment:
-      MYSQL_DATABASE: cafe_db
-      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: ${DB_DATABASE:?DB_DATABASE belum diatur}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD belum diatur}
     volumes:
       - db_data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
     restart: unless-stopped
 
   redis:
@@ -37,25 +49,39 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
 
   queue-worker:
+    image: cofe-job-dev:local
     build:
       context: .
       dockerfile: Dockerfile
     volumes:
       - ./:/var/www/html
     env_file:
-      - .env
+      - .env.docker
     depends_on:
-      - db
-      - redis
-    command: >
-      sh -c "composer install --no-interaction &&
-             php artisan config:clear &&
-             php artisan cache:clear &&
-             php artisan migrate --force &&
-             php artisan queue:work --tries=3 --max-time=3600 --sleep=3"
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command:
+      - php
+      - artisan
+      - queue:work
+      - --tries=3
+      - --max-time=3600
+      - --sleep=3
+      - --timeout=120
+      - --backoff=30
     restart: unless-stopped
 
   vite:
@@ -71,5 +97,7 @@ services:
 
 volumes:
   db_data:
+    external: true
+    name: cofejob_db_recovery_test
   redis_data:
   node_modules_data:

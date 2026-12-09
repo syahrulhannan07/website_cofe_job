@@ -35,7 +35,7 @@ jobs:
 
       - name: Install NPM dependencies & Build Assets
         run: |
-          npm install
+          npm ci
           npm run build
 
       - name: Copy .env
