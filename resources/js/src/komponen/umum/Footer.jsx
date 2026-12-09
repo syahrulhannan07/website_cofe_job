@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { Download } from 'lucide-react';
 import { useInteraksi } from './PenyediaInteraksi';
 
 const Footer = () => {
@@ -11,7 +12,7 @@ const Footer = () => {
       <footer className="konten-footer flex flex-col items-center w-full max-w-7xl py-8 gap-6 px-6 lg:px-10">
 
         {/* Kolom-kolom Atas */}
-        <div className="area-kolom-atas grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 w-full max-w-6xl">
+        <div className="area-kolom-atas grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8 w-full max-w-6xl">
 
           {/* Kolom 1: Brand */}
           <div className="kolom-brand flex flex-col gap-4">
@@ -59,6 +60,22 @@ const Footer = () => {
                   <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.894 8.221l-1.97 9.28c-.145.658-.537.818-1.084.508l-3-2.21-1.446 1.394c-.14.18-.357.223-.548.223l.188-2.85 5.18-4.68c.223-.198-.054-.31-.346-.116l-6.405 4.02-2.766-.864c-.602-.188-.616-.602.126-.893l10.826-4.17c.5-.184.945.116.825.928z"/>
                 </svg>
               </button>
+            </div>
+
+            <div className="area-unduh flex flex-col gap-3">
+              <span className="label-unduh font-inter font-normal text-base text-[#f3ede6]">Unduh Aplikasi</span>
+              <a href="/qr.png" download className="tombol-unduh inline-flex items-center gap-2 w-fit rounded-full border border-[#c69c6d] bg-transparent px-4 py-2 font-inter font-normal text-sm text-[#f3ede6] hover:bg-[#c69c6d]/10 hover:text-[#c69c6d] transition-colors">
+                <Download size={15} strokeWidth={2} aria-hidden="true" />
+                Download Aplikasi
+              </a>
+            </div>
+          </div>
+
+          {/* Kolom 5: QR Code */}
+          <div className="kolom-qr flex flex-col items-center gap-3 border-t border-[#6b4a3a] pt-8 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+            <span className="teks-scan font-inter font-normal text-xs text-[#f3ede6] text-center">Scan untuk mengunduh</span>
+            <div className="kotak-qr rounded-xl bg-[#5c3d30] p-3">
+              <img src="/qr.png" alt="QR Code untuk mengunduh aplikasi" className="block w-28 h-28 lg:w-32 lg:h-32 object-contain bg-white rounded-lg" />
             </div>
           </div>
 

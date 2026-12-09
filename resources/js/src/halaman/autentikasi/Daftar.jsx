@@ -357,7 +357,7 @@ const Daftar = () => {
             <Navbar />
 
             {/* Main Content Area */}
-            <div className="area-konten-utama flex-1 flex flex-col md:flex-row w-full max-w-[1440px] mx-auto py-8">
+            <div className="area-konten-utama flex-1 flex flex-col md:flex-row w-full max-w-[1440px] mx-auto pt-20 md:pt-24 py-8">
 
                 {/* Sisi Kiri: Sidebar Cokelat (Menempel di kiri) */}
                 <div className="sisi-kiri-sidebar hidden md:flex w-[40%] max-w-[413px] min-h-[500px] bg-[#4B2E2B] rounded-r-3xl flex-col justify-start pt-[130px] px-8 shadow-lg">

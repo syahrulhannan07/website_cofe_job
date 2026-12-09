@@ -56,6 +56,19 @@ const Navbar = () => {
   const dropdownRef = useRef(null);
   const gearRef = useRef(null);
   const [showGearMenu, setShowGearMenu] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setIsScrolled(window.scrollY > 20);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, []);
+
+  const warnaTeks = isScrolled ? 'text-[#4b2e2b]' : 'text-[#f3ede6]';
 
   const fetchNotifications = async () => {
     try {
@@ -170,8 +183,8 @@ const Navbar = () => {
 
   return (
     <>
-    <div className="wadah-navbar flex w-full justify-center mt-4 md:mt-6 px-4">
-      <nav className="navigasi-utama flex items-center justify-between w-full max-w-5xl min-h-[56px] md:min-h-[64px] rounded-2xl md:rounded-[40px] bg-[#4b2e2b] px-3 md:px-6 py-2 md:py-0 gap-2 md:gap-0">
+    <div className="wadah-navbar flex w-full justify-center mt-4 md:mt-6 px-4 hidden md:flex">
+      <nav className={`navigasi-utama flex items-center justify-between w-full max-w-5xl min-h-[56px] md:min-h-[64px] rounded-full ${isScrolled ? 'bg-[#f3ede6] text-[#4b2e2b] shadow-lg shadow-[#4b2e2b]/20' : 'bg-[#4b2e2b] text-[#f3ede6] shadow-lg shadow-[#4b2e2b]/30'} px-3 md:px-6 py-2 md:py-0 gap-2 md:gap-0 fixed top-4 md:top-6 z-[60] left-1/2 -translate-x-1/2 transition-all duration-500 ease-in-out px-6 md:px-10`}>
 
         <div className="grup-kiri flex items-center gap-3 md:gap-8 flex-1 min-w-0 justify-start">
           <div className="area-logo flex flex-col items-center justify-center w-[32px] h-[40px] md:w-[40px] md:h-[48px] shrink-0">
@@ -180,17 +193,17 @@ const Navbar = () => {
           </div>
 
           <div className="tautan-desktop hidden md:flex items-center gap-6 h-[21px] justify-center">
-            <Link to="/" className="tautan-nav font-poppins font-[700] text-[14px] leading-[21px] text-[#f3ede6] hover:opacity-80 transition-opacity whitespace-nowrap">
+            <Link to="/" className={`tautan-nav font-poppins font-[700] text-[14px] leading-[21px] ${warnaTeks} hover:opacity-80 transition-opacity whitespace-nowrap`}>
               Beranda
             </Link>
-            <Link to="/lowongan" className="tautan-nav font-poppins font-[700] text-[14px] leading-[21px] text-[#f3ede6] hover:opacity-80 transition-opacity whitespace-nowrap">
+            <Link to="/lowongan" className={`tautan-nav font-poppins font-[700] text-[14px] leading-[21px] ${warnaTeks} hover:opacity-80 transition-opacity whitespace-nowrap`}>
               Lowongan
             </Link>
-            <Link to="/perusahaan" className="tautan-nav font-poppins font-[700] text-[14px] leading-[21px] text-[#f3ede6] hover:opacity-80 transition-opacity whitespace-nowrap">
+            <Link to="/perusahaan" className={`tautan-nav font-poppins font-[700] text-[14px] leading-[21px] ${warnaTeks} hover:opacity-80 transition-opacity whitespace-nowrap`}>
               Perusahaan
             </Link>
             {isLoggedIn && userRole === 'Pelamar' && (
-              <Link to="/status-lamaran" className="tautan-nav font-poppins font-[700] text-[14px] leading-[21px] text-[#f3ede6] hover:opacity-80 transition-opacity whitespace-nowrap">
+              <Link to="/status-lamaran" className={`tautan-nav font-poppins font-[700] text-[14px] leading-[21px] ${warnaTeks} hover:opacity-80 transition-opacity whitespace-nowrap`}>
                 Status Lamaran
               </Link>
             )}
@@ -201,11 +214,11 @@ const Navbar = () => {
 
           {!isLoggedIn ? (
             <>
-              <Link to="/masuk" className="tombol-masuk font-poppins font-[700] text-[14px] leading-[21px] text-[#f3ede6] hover:opacity-80 transition-opacity shrink-0 hidden md:inline">
+              <Link to="/masuk" className={`tombol-masuk font-poppins font-[700] text-[14px] leading-[21px] ${warnaTeks} hover:opacity-80 transition-opacity shrink-0 hidden md:inline`}>
                 Masuk
               </Link>
               <Link to="/daftar" className="tombol-daftar hidden md:flex flex-row items-center justify-center bg-[#c69c6d] rounded-[15px] w-[66px] h-[31px] hover:bg-opacity-90 transition-opacity shrink-0">
-                <span className="teks-daftar font-poppins font-[700] text-[14px] leading-[21px] text-[#4b2e2b] block">Daftar</span>
+                <span className={`teks-daftar font-poppins font-[700] text-[14px] leading-[21px] ${isScrolled ? 'text-[#4b2e2b]' : 'text-[#4b2e2b]'}`} block>Daftar</span>
               </Link>
             </>
           ) : (
@@ -220,7 +233,7 @@ const Navbar = () => {
                         fetchNotifications();
                       }
                     }}
-                    className="tombol-lonceng relative flex items-center justify-center w-8 h-8 rounded-full text-[#f3ede6] hover:text-[#c69c6d] hover:bg-white/5 transition-all focus:outline-none shrink-0"
+                    className={`tombol-lonceng relative flex items-center justify-center w-8 h-8 rounded-full ${warnaTeks} hover:text-[#c69c6d] hover:bg-white/5 transition-all focus:outline-none shrink-0`}
                     aria-label="Notifikasi"
                     aria-expanded={showNotifications}
                     aria-controls="panel-notifikasi"
@@ -271,7 +284,7 @@ const Navbar = () => {
                   <div className="relative flex items-center" ref={gearRef}>
                     <button
                       onClick={() => setShowGearMenu((prev) => !prev)}
-                      className="tombol-pengaturan flex items-center justify-center w-8 h-8 rounded-full text-[#f3ede6] hover:text-[#c69c6d] hover:bg-white/5 transition-all focus:outline-none cursor-pointer shrink-0"
+                      className={`tombol-pengaturan flex items-center justify-center w-8 h-8 rounded-full ${warnaTeks} hover:text-[#c69c6d] hover:bg-white/5 transition-all focus:outline-none cursor-pointer shrink-0`}
                       aria-label="Menu"
                       title="Menu"
                       aria-expanded={showGearMenu}
@@ -287,7 +300,7 @@ const Navbar = () => {
                             setShowGearMenu(false);
                             navigate('/profil', { state: { bukaGantiPassword: true } });
                           }}
-                          className="flex items-center gap-3 w-full px-4 py-3 text-[#f3ede6] text-sm font-medium hover:bg-white/5 transition-colors text-left"
+                          className={`flex items-center gap-3 w-full px-4 py-3 ${warnaTeks} text-sm font-medium hover:bg-white/5 transition-colors text-left`}
                         >
                           <GearIcon className="w-4 h-4 text-[#c69c6d]" />
                           Ganti Password
@@ -299,7 +312,7 @@ const Navbar = () => {
 
                 <Link
                   to={userRole === 'Pelamar' ? '/profil' : (userRole === 'Admin_Perusahaan' ? '/admin' : '/super-admin')}
-                  className="tombol-profil-mobile flex md:hidden items-center justify-center w-8 h-8 rounded-full text-[#f3ede6] hover:text-[#c69c6d] hover:bg-white/5 transition-all focus:outline-none shrink-0"
+                  className={`tombol-profil-mobile flex md:hidden items-center justify-center w-8 h-8 rounded-full ${warnaTeks} hover:text-[#c69c6d] hover:bg-white/5 transition-all focus:outline-none shrink-0`}
                   aria-label={userRole === 'Pelamar' ? 'Profil' : 'Dashboard'}
                   title={userRole === 'Pelamar' ? 'Profil' : 'Dashboard'}
                 >
@@ -310,7 +323,7 @@ const Navbar = () => {
                   to={userRole === 'Pelamar' ? '/profil' : (userRole === 'Admin_Perusahaan' ? '/admin' : '/super-admin')}
                   className="tombol-profil hidden md:flex flex-row items-center justify-center bg-[#c69c6d] rounded-[15px] px-4 h-[31px] hover:bg-opacity-90 transition-opacity shrink-0"
                 >
-                  <span className="teks-profil font-poppins font-[700] text-[14px] leading-[21px] text-[#4b2e2b] block">
+                  <span className={`teks-profil font-poppins font-[700] text-[14px] leading-[21px] ${isScrolled ? 'text-[#4b2e2b]' : 'text-[#4b2e2b]'}`} block>
                     {userRole === 'Pelamar' ? 'Profile' : 'Dashboard'}
                   </span>
                 </Link>
