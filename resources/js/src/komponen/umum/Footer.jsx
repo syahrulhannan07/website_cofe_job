@@ -64,7 +64,7 @@ const Footer = () => {
 
             <div className="area-unduh flex flex-col gap-3">
               <span className="label-unduh font-inter font-normal text-base text-[#f3ede6]">Unduh Aplikasi</span>
-              <a href="/qr.png" download className="tombol-unduh inline-flex items-center gap-2 w-fit rounded-full border border-[#c69c6d] bg-transparent px-4 py-2 font-inter font-normal text-sm text-[#f3ede6] hover:bg-[#c69c6d]/10 hover:text-[#c69c6d] transition-colors">
+              <a href="https://github.com/syahrulhannan07/mobile-cofe-job/releases/download/v1.0.4/app-release.apk" target="_blank" rel="noopener noreferrer" className="tombol-unduh inline-flex items-center gap-2 w-fit rounded-full border border-[#c69c6d] bg-transparent px-4 py-2 font-inter font-normal text-sm text-[#f3ede6] hover:bg-[#c69c6d]/10 hover:text-[#c69c6d] transition-colors">
                 <Download size={15} strokeWidth={2} aria-hidden="true" />
                 Download Aplikasi
               </a>
