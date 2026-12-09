@@ -80,7 +80,7 @@ class NibDocumentController extends Controller
         return response($contents, 200, [
             'Content-Type' => $mime,
             'Content-Disposition' => 'inline; filename="' . $safeName . '"',
-            'Cache-Control' => 'private, max-age=3600',
+            'Cache-Control' => 'no-store, private',
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

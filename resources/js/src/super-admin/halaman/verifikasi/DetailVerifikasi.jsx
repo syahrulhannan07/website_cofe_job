@@ -35,6 +35,7 @@ const DetailVerifikasi = () => {
     const [dokumenBlobUrl, setDokumenBlobUrl] = useState(null);
     const [dokumenMemuat, setDokumenMemuat] = useState(false);
     const [dokumenError, setDokumenError] = useState(null);
+    const [dokumenRetry, setDokumenRetry] = useState(0);
     const [logoError, setLogoError] = useState(false);
     const [outletError, setOutletError] = useState(false);
     const [deskripsiExpanded, setDeskripsiExpanded] = useState(false);
@@ -209,58 +210,58 @@ const DetailVerifikasi = () => {
         ? `/super-admin/nib/${data.nib.id_nib}/dokumen`
         : null;
 
-    const lihatLebihDetail = () => {
-        if (urlDokumenNib) {
-            const apiBase = api.defaults.baseURL || "";
-            const fullUrl = apiBase.endsWith("/")
-                ? `${apiBase.slice(0, -1)}${urlDokumenNib}`
-                : `${apiBase}${urlDokumenNib}`;
-
-            // Menggunakan window.open dengan URL API langsung.
-            // Karena ini endpoint privat, browser akan meminta auth jika token tidak ada di cookie.
-            // Namun karena kita menggunakan JWT di header, cara terbaik adalah
-            // tetap menggunakan blob atau membuka di tab baru jika browser mendukung stream.
-            // Untuk tugas ini, kita buka di tab baru menggunakan blob jika sudah dimuat,
-            // atau download link jika belum.
-            if (dokumenBlobUrl) {
-                window.open(dokumenBlobUrl, "_blank");
-            } else {
-                muatDokumenSebagaiBlob().then(() => {
-                    if (dokumenBlobUrl) window.open(dokumenBlobUrl, "_blank");
-                });
+    const pesanGalatDokumen = async (err) => {
+        const data = err.response?.data;
+        if (data instanceof Blob) {
+            try {
+                const isi = await data.text();
+                const json = JSON.parse(isi);
+                if (json.message) return json.message;
+            } catch (parseErr) {
+                // Respons bukan JSON, pakai pesan bawaan.
             }
         }
+        return data?.message || "Gagal memuat dokumen NIB.";
     };
 
     const muatDokumenSebagaiBlob = async () => {
-        if (!urlDokumenNib || dokumenBlobUrl) return;
+        if (!urlDokumenNib) return null;
         setDokumenMemuat(true);
         setDokumenError(null);
+        if (dokumenBlobUrl) {
+            URL.revokeObjectURL(dokumenBlobUrl);
+            setDokumenBlobUrl(null);
+        }
         try {
             const respons = await api.get(urlDokumenNib, {
                 responseType: "blob",
+                params: { _: Date.now() },
             });
             const blob = new Blob([respons.data], {
                 type: respons.headers["content-type"] || "application/pdf",
             });
             const blobUrl = URL.createObjectURL(blob);
             setDokumenBlobUrl(blobUrl);
+            return blobUrl;
         } catch (err) {
             console.error("Gagal memuat dokumen:", err);
-            setDokumenError(
-                err.response?.data?.message || "Gagal memuat dokumen NIB.",
-            );
+            setDokumenError(await pesanGalatDokumen(err));
+            return null;
         } finally {
             setDokumenMemuat(false);
         }
     };
 
-    // Muat dokumen saat komponen pertama kali render dengan data
+    const lihatLebihDetail = async () => {
+        if (!urlDokumenNib) return;
+        const blobUrl = dokumenBlobUrl || (await muatDokumenSebagaiBlob());
+        if (blobUrl) window.open(blobUrl, "_blank");
+    };
+
+    // Muat ulang saat path NIB berubah atau tombol Coba Lagi ditekan.
     useEffect(() => {
-        if (urlDokumenNib && !dokumenBlobUrl && !dokumenError) {
-            muatDokumenSebagaiBlob();
-        }
-    }, [urlDokumenNib, dokumenBlobUrl, dokumenError]);
+        if (urlDokumenNib) muatDokumenSebagaiBlob();
+    }, [urlDokumenNib, dokumenRetry]);
 
     const unduhDokumen = async () => {
         if (!urlDokumenNib) return;
@@ -1104,6 +1105,22 @@ const DetailVerifikasi = () => {
                                             </div>
                                             <p className="text-[14px] text-red-600 font-semibold">
                                                 {dokumenError}
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setDokumenRetry(
+                                                        (n) => n + 1,
+                                                    )
+                                                }
+                                                disabled={dokumenMemuat}
+                                                className="mt-4 px-4 py-2 rounded-lg border border-[#4B2E2B]/20 text-[#4B2E2B] text-[13px] font-semibold hover:bg-[#4B2E2B] hover:text-white transition-colors disabled:opacity-50"
+                                            >
+                                                Coba Lagi
+                                            </button>
+                                            <p className="mt-2 text-[12px] text-[#64748B]">
+                                                Jika perusahaan baru saja mengunggah NIB,
+                                                muat ulang halaman setelah pengajuan ulang.
                                             </p>
                                         </div>
                                     ) : dokumenBlobUrl ? (

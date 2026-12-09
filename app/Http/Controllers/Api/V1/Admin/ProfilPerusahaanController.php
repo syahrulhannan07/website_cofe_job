@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Enums\StatusScreening;
 use App\Http\Controllers\Controller;
+use App\Models\Nib;
 use App\Rules\NotCoordinatePair;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -127,16 +129,41 @@ class ProfilPerusahaanController extends Controller
             $profil->logo_perusahaan = $path;
         }
 
-        // Handle Dokumen Izin upload
+        // Handle Dokumen Izin upload.
+        // NIB yang diperiksa Super Admin memakai disk private, jadi berkas baru
+        // harus ditulis ke kedua disk dan referensi Nib ikut diperbarui.
         if ($request->hasFile('dokumen_izin')) {
-            if ($profil->dokumen_izin) {
-                Storage::disk('public')->delete($profil->dokumen_izin);
-            }
-
             $file = $request->file('dokumen_izin');
             $fileName = time() . '_izin_' . $file->getClientOriginalName();
-            $path = $file->storeAs('legalitas', $fileName, 'public');
-            $profil->dokumen_izin = $path;
+
+            $oldPublicPath = $profil->dokumen_izin;
+            $nib = $profil->nib ?: new Nib(['id_perusahaan' => $profil->id_perusahaan]);
+            $oldLocalPath = $nib->dokumen_nib;
+
+            $newPublicPath = $file->storeAs('legalitas', $fileName, 'public');
+            try {
+                $newLocalPath = $file->storeAs('legalitas', $fileName, 'local');
+            } catch (\Throwable $e) {
+                Storage::disk('public')->delete($newPublicPath);
+                throw $e;
+            }
+
+            $profil->dokumen_izin = $newPublicPath;
+
+            $nib->dokumen_nib = $newLocalPath;
+            $nib->data_qr = null;
+            $nib->hasil_screening = null;
+            $nib->status_screening = StatusScreening::Belum_Diperiksa;
+            $nib->status_proses_screening = 'Belum_Dimulai';
+            $nib->diperiksa_pada = null;
+            $nib->save();
+
+            if ($oldPublicPath && $oldPublicPath !== $newPublicPath) {
+                Storage::disk('public')->delete($oldPublicPath);
+            }
+            if ($oldLocalPath && $oldLocalPath !== $newLocalPath) {
+                Storage::disk('local')->delete($oldLocalPath);
+            }
         }
 
         $profil->save();
