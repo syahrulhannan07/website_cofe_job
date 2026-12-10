@@ -18,7 +18,7 @@ const TataLetakUtama = () => {
     return (
         <div className="min-h-screen bg-[#F3EDE6] flex flex-col justify-between items-center overflow-x-hidden">
             <ScrollRestoration />
-            <div className="w-full flex-1 flex flex-col items-center">
+            <div className="w-full flex-1 flex flex-col items-center pt-20 md:pt-24">
                 <div id="app-navbar" className="w-full">
                     <Navbar />
                 </div>
