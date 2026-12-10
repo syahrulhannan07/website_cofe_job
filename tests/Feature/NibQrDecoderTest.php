@@ -213,6 +213,79 @@ class NibQrDecoderTest extends TestCase
     }
 
     /** @test */
+    public function qr_diputar_dapat_didekode(): void
+    {
+        if (!$this->qrEnvironmentAvailable()) {
+            $this->markTestSkipped('Decoder QR Code tidak tersedia di host ini.');
+        }
+
+        if (!$this->popplerAvailable()) {
+            $this->markTestSkipped('Poppler tidak tersedia di host ini; uji PDF di container aplikasi.');
+        }
+
+        foreach ([90, 180, 270] as $angle) {
+            $pengguna = Pengguna::create([
+                'nama_pengguna' => 'admin_kafe_rotasi_' . $angle,
+                'email' => 'kafe_rotasi_' . $angle . '@example.com',
+                'kata_sandi' => bcrypt('password'),
+                'peran' => 'Admin_Perusahaan',
+                'status_akun' => 'Aktif',
+            ]);
+
+            $profilPerusahaan = ProfilPerusahaan::create([
+                'id_pengguna' => $pengguna->id_pengguna,
+                'nama_perusahaan' => 'Kafe Uji Rotasi ' . $angle,
+                'alamat_perusahaan' => 'Jl. Uji No. 1, Indramayu',
+                'status_verifikasi' => 'Pending',
+            ]);
+
+            $path = $this->fixturePath(sprintf('qr_rotated_%d.png', $angle));
+            $contents = file_get_contents($path);
+            $storagePath = 'nib/' . sprintf('qr_rotated_%d.png', $angle);
+            Storage::disk('local')->put($storagePath, $contents);
+
+            $nib = Nib::create([
+                'id_perusahaan' => $profilPerusahaan->id_perusahaan,
+                'dokumen_nib' => $storagePath,
+            ]);
+
+            $result = $this->decoder->decode($nib->id_nib);
+
+            $this->assertEquals('QR_FOUND', $result['status'], 'Gagal pada rotasi ' . $angle);
+            $this->assertTrue($result['qr_found']);
+            $this->assertEquals('NIB 1234567890123', $result['decoded_content'], 'Konten salah pada rotasi ' . $angle);
+            $this->assertNull($result['error']);
+        }
+    }
+
+    /** @test */
+    public function qr_vektor_pada_pdf_tanpa_gambar_tertanam_dapat_didekode(): void
+    {
+        if (!$this->qrEnvironmentAvailable()) {
+            $this->markTestSkipped('Decoder QR Code tidak tersedia di host ini.');
+        }
+
+        if (!$this->popplerAvailable()) {
+            $this->markTestSkipped('Poppler tidak tersedia di host ini; uji PDF di container aplikasi.');
+        }
+
+        // qr_vector.pdf memiliki QR yang digambar sebagai vektor rect (bukan
+        // gambar tertanam/raster), sehingga pdfimages tidak menemukan kandidat
+        // dan decode harus melalui jalur rendering halaman (pdftoppm).
+        $contents = file_get_contents($this->fixturePath('qr_vector.pdf'));
+        $data = $this->setupNibWithFile($contents, 'qr_vector.pdf');
+
+        $result = $this->decoder->decode($data['nib']->id_nib);
+
+        $this->assertEquals('QR_FOUND', $result['status']);
+        $this->assertTrue($result['qr_found']);
+        $this->assertEquals(1, $result['page_count']);
+        $this->assertEquals(1, $result['page_number']);
+        $this->assertEquals('NIB 1234567890123', $result['decoded_content']);
+        $this->assertNull($result['error']);
+    }
+
+    /** @test */
     public function dokumen_valid_tanpa_qr_menghasilkan_qr_not_found(): void
     {
         if (!$this->qrEnvironmentAvailable()) {

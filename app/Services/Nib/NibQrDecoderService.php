@@ -953,6 +953,25 @@ class NibQrDecoderService
                 ];
             }
 
+            // Batch gagal: coba ulang per gambar dengan pembesaran (upscale)
+            // karena QR kecil/berkualitas rendah sering hanya terbaca setelah
+            // diperbesar (mis. 228px hanya terbaca pada faktor 3x).
+            foreach ($candidateFiles as $file) {
+                $upscaleResult = $this->decodeZbarimgUpscaleRetry($file);
+                if ($upscaleResult['found']) {
+                    return [
+                        'status' => self::STATUS_QR_FOUND,
+                        'page_count' => $pageCount,
+                        'qr_found' => true,
+                        'decoded_content' => $upscaleResult['content'],
+                        'page_number' => $this->embeddedImagePageNumber($file),
+                        'error' => null,
+                        'decode_method' => $upscaleResult['method'],
+                        'render_dpi' => null,
+                    ];
+                }
+            }
+
             if (! $allowZxingFallback || ! $this->zxingAvailable()) {
                 return null;
             }
@@ -964,6 +983,9 @@ class NibQrDecoderService
 
             if ($hasZbar && count($candidateFiles) === 1) {
                 $zbarResult = $this->decodeWithZbarimgInstrumented($file, 'embedded_image:zbarimg');
+                if (! $zbarResult['found']) {
+                    $zbarResult = $this->decodeZbarimgUpscaleRetry($file);
+                }
                 if ($zbarResult['found']) {
                     $processed++;
 
@@ -1160,10 +1182,12 @@ class NibQrDecoderService
             $h = imagesy($work);
 
             if ($w <= 400 && $h <= 400) {
-                $factor = max(2, (int) config('nib.qr_upscale_factor', 2));
-                $upscaled = imagescale($work, $w * $factor, $h * $factor, IMG_BICUBIC);
+                foreach ($this->upscaleFactors() as $factor) {
+                    $upscaled = imagescale($work, $w * $factor, $h * $factor, IMG_BICUBIC);
+                    if ($upscaled === false) {
+                        continue;
+                    }
 
-                if ($upscaled !== false) {
                     $result = $this->decodeGdImage($upscaled, 0, 'embedded_image:upscale_'.$factor.'x');
                     imagedestroy($upscaled);
                     if ($result['found']) {
@@ -1338,9 +1362,18 @@ class NibQrDecoderService
 
         // 4. Pembesaran (upscale) hanya pada gambar kecil
         if ($w <= 800 && $h <= 800) {
-            $factor = max(2, (int) config('nib.qr_upscale_factor', 2));
-            $upscaled = imagescale($base, $w * $factor, $h * $factor, IMG_BICUBIC);
-            if ($upscaled !== false) {
+            // Batas keamanan piksel hasil upscale (zxing lambat pada gambar raksasa).
+            $maxUpscaledPixels = 6000000;
+            foreach ($this->upscaleFactors() as $factor) {
+                if (($w * $factor) * ($h * $factor) > $maxUpscaledPixels) {
+                    break;
+                }
+
+                $upscaled = imagescale($base, $w * $factor, $h * $factor, IMG_BICUBIC);
+                if ($upscaled === false) {
+                    continue;
+                }
+
                 $r = $this->decodeGdImage($upscaled, $dpi, $baseMethod.':upscale_'.$factor.'x');
                 imagedestroy($upscaled);
                 if ($r['found']) {
@@ -1728,6 +1761,82 @@ class NibQrDecoderService
             return ['found' => false, 'content' => null, 'unreadable' => false, 'method' => null];
         } catch (\Throwable $e) {
             return ['found' => false, 'content' => null, 'unreadable' => false, 'method' => null];
+        }
+    }
+
+    /**
+     * Faktor pembesaran yang dicoba berurutan (mulai dari konfigurasi).
+     *
+     * @return list<int>
+     */
+    private function upscaleFactors(): array
+    {
+        $base = max(2, (int) config('nib.qr_upscale_factor', 2));
+        $factors = array_values(array_unique([$base, $base + 1, $base + 2]));
+        sort($factors);
+
+        return $factors;
+    }
+
+    /**
+     * Coba decode ulang satu gambar tertanam kecil dengan zbarimg setelah
+     * diperbesar pada beberapa faktor. QR kecil (mis. 228px) sering hanya
+     * terbaca pada faktor tertentu (mis. 3x), bukan 2x maupun 4x.
+     *
+     * @return array{found: bool, content: string|null, unreadable: bool, method: string|null}
+     */
+    private function decodeZbarimgUpscaleRetry(string $imagePath): array
+    {
+        $notFound = ['found' => false, 'content' => null, 'unreadable' => false, 'method' => null];
+
+        if (! extension_loaded('gd')) {
+            return $notFound;
+        }
+
+        $bytes = @file_get_contents($imagePath);
+        if ($bytes === false) {
+            return $notFound;
+        }
+
+        $gd = @imagecreatefromstring($bytes);
+        if ($gd === false) {
+            return $notFound;
+        }
+
+        try {
+            $w = imagesx($gd);
+            $h = imagesy($gd);
+
+            // Hanya gambar kecil: QR tertanam umumnya <= 400px, sedangkan
+            // gambar besar (stempel/foto) tidak efisien diperbesar.
+            if ($w < 40 || $h < 40 || max($w, $h) > 500) {
+                return $notFound;
+            }
+
+            $tempDir = $this->createTempDir();
+            try {
+                foreach ($this->upscaleFactors() as $factor) {
+                    $scaled = imagescale($gd, $w * $factor, $h * $factor, IMG_BICUBIC);
+                    if ($scaled === false) {
+                        continue;
+                    }
+
+                    $scaledPath = $tempDir.DIRECTORY_SEPARATOR.'upscale_'.$factor.'x.png';
+                    imagepng($scaled, $scaledPath);
+                    imagedestroy($scaled);
+
+                    $result = $this->decodeWithZbarimgInstrumented($scaledPath, 'embedded_image:upscale_'.$factor.'x');
+                    if ($result['found']) {
+                        return $result;
+                    }
+                }
+
+                return $notFound;
+            } finally {
+                $this->cleanupTempDir($tempDir);
+            }
+        } finally {
+            imagedestroy($gd);
         }
     }
 
