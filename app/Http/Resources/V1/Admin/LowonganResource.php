@@ -19,7 +19,7 @@ class LowonganResource extends JsonResource
             'posisi'         => $this->posisi,
             'deskripsi'      => $this->deskripsi,
             'persyaratan'    => $this->persyaratan,
-            'lokasi'         => $this->lokasi,
+            'lokasi'         => filled($this->lokasi) ? $this->lokasi : ($this->perusahaan?->alamat_perusahaan),
             'gaji'           => $this->gaji,
             'status'         => $this->status_label,
             'status_raw'     => $this->status, // Keep raw status for internal logic if needed

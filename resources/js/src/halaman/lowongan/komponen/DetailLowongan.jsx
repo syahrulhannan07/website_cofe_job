@@ -80,10 +80,11 @@ const DetailLowongan = ({ lowongan: lowonganProp }) => {
 
     const lowongan = dataLowongan;
     const perusahaan = lowongan.perusahaan;
+    const lokasiPenempatan = lowongan.lokasi || perusahaan?.alamat_perusahaan || '-';
 
     return (
         <div className="w-full min-h-screen bg-[#F3EDE6] font-poppins pb-12 flex flex-col">
-            <div className="w-full h-[180px] bg-[#4B2E2B] flex items-center shrink-0">
+            <div className="w-full min-h-[180px] py-6 bg-[#4B2E2B] flex items-center shrink-0">
                 <div className="w-full max-w-6xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
                     <div className="flex items-center gap-4 md:gap-6">
                         <div className="w-16 h-16 md:w-20 md:h-20 bg-[#F3EDE6] rounded-lg flex items-center justify-center overflow-hidden shrink-0">
@@ -96,11 +97,11 @@ const DetailLowongan = ({ lowongan: lowonganProp }) => {
                             <p className="font-poppins font-normal text-sm md:text-base text-[#F3EDE6]">
                                 {lowongan.nama_kafe}
                             </p>
-                            <div className="bg-[#F3EDE6] rounded-full h-5 inline-flex items-center px-2.5 w-fit">
-                                <div className="flex items-center gap-1">
-                                    <img src={iconLokasiMini} alt="Location" className="w-[9px] h-[11px] object-contain" />
-                                    <span className="font-inter font-normal text-[10px] text-[#4B2E2B] leading-none">
-                                        {lowongan.lokasi}
+                            <div className="bg-[#F3EDE6] rounded-full min-h-5 py-1 inline-flex items-center px-3 w-fit max-w-xl">
+                                <div className="flex items-center gap-1.5">
+                                    <img src={iconLokasiMini} alt="Location" className="w-[9px] h-[11px] object-contain shrink-0" />
+                                    <span className="font-inter font-normal text-[11px] text-[#4B2E2B] leading-tight">
+                                        {lokasiPenempatan}
                                     </span>
                                 </div>
                             </div>
@@ -121,6 +122,14 @@ const DetailLowongan = ({ lowongan: lowonganProp }) => {
 
             <div className="w-full max-w-6xl mx-auto px-6 mt-6 flex flex-col lg:flex-row gap-8 lg:gap-12">
                 <div className="flex-1 flex flex-col">
+                    <h2 className="font-poppins font-bold text-lg text-[#4B2E2B] mb-2">Lokasi Penempatan</h2>
+                    <div className="flex items-start gap-2.5 mb-8 bg-[#EAE4DC]/60 border border-[#C69C6D]/30 rounded-xl px-4 py-3">
+                        <img src={iconLokasiMini} alt="Lokasi Penempatan" className="w-3.5 h-4 object-contain mt-0.5 shrink-0" />
+                        <span className="font-poppins font-medium text-sm text-[#4B2E2B] leading-relaxed">
+                            {lokasiPenempatan}
+                        </span>
+                    </div>
+
                     <h2 className="font-poppins font-bold text-lg text-[#4B2E2B] mb-2">Deskripsi Pekerjaan</h2>
                     <div className="font-poppins font-normal text-sm text-[#C69C6D] leading-relaxed mb-8 text-justify whitespace-pre-line">
                         {lowongan.deskripsi}
@@ -167,7 +176,7 @@ const DetailLowongan = ({ lowongan: lowonganProp }) => {
                                         <img src={iconLocation} alt="Location" className="w-4 h-4 object-contain" />
                                     </div>
                                     <div className="flex flex-col">
-                                        <span className="font-poppins font-semibold text-xs text-[#C69C6D] leading-tight">Lokasi</span>
+                                        <span className="font-poppins font-semibold text-xs text-[#C69C6D] leading-tight">Alamat Perusahaan</span>
                                         <span className="font-poppins font-normal text-xs text-[#4B2E2B] mt-0.5">
                                             {perusahaan?.alamat_perusahaan}
                                             {perusahaan?.kecamatan && !perusahaan?.alamat_perusahaan?.includes(perusahaan?.kecamatan) && `, ${perusahaan?.kecamatan}`}

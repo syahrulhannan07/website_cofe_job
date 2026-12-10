@@ -55,27 +55,29 @@ const Lowongan = () => {
 
     const itemsPerPage = 12;
 
-    // Hitung kemunculan lokasi dari semua lowongan yang tersedia untuk filter cepat di Hero
+    // Hitung kemunculan lokasi penempatan dari semua lowongan yang tersedia untuk filter cepat di Hero
     const locationCounts = lowonganData.reduce((acc, job) => {
-        const loc = job.kecamatan || job.lokasi;
-        acc[loc] = (acc[loc] || 0) + 1;
+        const loc = job.lokasi || job.kecamatan;
+        if (loc) {
+            acc[loc] = (acc[loc] || 0) + 1;
+        }
         return acc;
     }, {});
 
-    // Ambil maksimal 5 kecamatan dengan lowongan terbanyak
+    // Ambil maksimal 5 lokasi penempatan dengan lowongan terbanyak
     const topLocations = Object.keys(locationCounts)
         .sort((a, b) => locationCounts[b] - locationCounts[a])
         .slice(0, 5);
 
-    // Filter lowongan berdasarkan pencarian AKTIF (posisi dan lokasi/kecamatan)
+    // Filter lowongan berdasarkan pencarian AKTIF (posisi dan lokasi penempatan)
     const filteredJobs = lowonganData.filter((job) => {
         const matchSearch = job.posisi
             .toLowerCase()
             .includes(activeSearchQuery.toLowerCase());
         const matchLocation =
-            activeLocationQuery === "" || 
-            job.kecamatan === activeLocationQuery || 
-            job.lokasi === activeLocationQuery;
+            activeLocationQuery === "" ||
+            job.lokasi === activeLocationQuery ||
+            job.kecamatan === activeLocationQuery;
         return matchSearch && matchLocation;
     });
 

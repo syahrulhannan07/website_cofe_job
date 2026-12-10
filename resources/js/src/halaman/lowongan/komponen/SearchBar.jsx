@@ -32,7 +32,7 @@ const SearchBar = ({ searchQuery, setSearchQuery, locationQuery, setLocationQuer
                                     <img src={iconLocation} alt="Location" className="w-full h-full object-contain" />
                                 </div>
                                 <span className="w-full outline-none font-poppins font-semibold text-sm text-[#C69C6D] truncate text-left select-none">
-                                    {locationQuery || "Lokasi"}
+                                    {locationQuery || "Lokasi Penempatan"}
                                 </span>
                             </div>
                             <div className="w-5 h-5 flex items-center justify-center shrink-0 ml-1">
@@ -43,7 +43,7 @@ const SearchBar = ({ searchQuery, setSearchQuery, locationQuery, setLocationQuer
                         </div>
 
                         {isDropdownOpen && (
-                            <div className="absolute top-10 left-0 w-full bg-[#F3EDE6] border border-[#818080] rounded-xl overflow-hidden z-50 shadow-lg flex flex-col">
+                            <div className="absolute top-11 left-0 min-w-full w-max max-w-[300px] bg-[#F3EDE6] border border-[#818080] rounded-xl overflow-hidden z-50 shadow-lg flex flex-col">
                                 <div 
                                     onClick={() => { setLocationQuery(''); setIsDropdownOpen(false); }}
                                     className="px-4 py-2.5 font-poppins font-medium text-sm text-[#4B2E2B] hover:bg-[#e6dfd6] cursor-pointer text-left"

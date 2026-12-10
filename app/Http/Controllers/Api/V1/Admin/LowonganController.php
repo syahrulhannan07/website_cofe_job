@@ -81,6 +81,8 @@ class LowonganController extends Controller
 
         try {
             $validatedData = $request->validated();
+            $lokasi = trim((string) ($validatedData['lokasi'] ?? ''));
+            $validatedData['lokasi'] = $lokasi !== '' ? $lokasi : $profil->alamat_perusahaan;
             if ($profil->status_verifikasi !== 'Diterima') {
                 $validatedData['status'] = 'Draft';
             }
@@ -140,6 +142,10 @@ class LowonganController extends Controller
         // Simple validation for update (could also use a dedicated Request)
         $validator = Validator::make($request->all(), [
             'posisi'                               => 'nullable|string|max:255',
+            'deskripsi'                            => 'nullable|string',
+            'persyaratan'                          => 'nullable|string',
+            'lokasi'                               => 'nullable|string|max:255',
+            'gaji'                                 => 'nullable|string|max:255',
             'status'                               => 'nullable|in:Draft,Active,Closed',
             'batas_awal'                           => 'nullable|date|date_format:Y-m-d',
             'batas_akhir'                          => 'nullable|date|date_format:Y-m-d|after:batas_awal',
@@ -159,6 +165,10 @@ class LowonganController extends Controller
 
         try {
             $data = $request->all();
+            if (array_key_exists('lokasi', $data)) {
+                $lokasi = trim((string) ($data['lokasi'] ?? ''));
+                $data['lokasi'] = $lokasi !== '' ? $lokasi : $profil->alamat_perusahaan;
+            }
             $oldStatus = $lowongan->status;
             if ($profil->status_verifikasi !== 'Diterima') {
                 $data['status'] = 'Draft';

@@ -359,6 +359,9 @@ const Melamar = () => {
                         <div className="mt-4 inline-flex items-center gap-2 bg-white/10 rounded-full px-4 py-1.5 backdrop-blur-sm border border-white/20">
                             <span className="font-poppins text-[12px] text-white">
                                 Melamar untuk: <span className="font-bold">{infoLowongan.posisi}</span> di <span className="font-bold">{infoLowongan.nama_kafe}</span>
+                                {infoLowongan.lokasi ? (
+                                    <span> • Penempatan: <span className="font-semibold">{infoLowongan.lokasi}</span></span>
+                                ) : null}
                             </span>
                         </div>
                     )}

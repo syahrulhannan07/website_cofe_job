@@ -24,15 +24,18 @@ const JobCard = ({ lowongan, onDetail }) => {
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-2 pb-3">
-                    <div className="bg-[#F4ECE9] rounded-md h-5 px-2 flex items-center gap-1">
-                        <img src={iconLokasiMini} alt="Location Icon" className="w-[9px] h-[11px]" />
-                        <span className="font-inter font-medium text-[11px] text-[#82746D]">
-                            {lowongan.kecamatan}
+                    <div
+                        className="bg-[#F4ECE9] rounded-md min-h-5 py-0.5 px-2 flex items-center gap-1 max-w-full"
+                        title={lowongan.lokasi || lowongan.kecamatan || lowongan.alamat_kafe || '-'}
+                    >
+                        <img src={iconLokasiMini} alt="Location Icon" className="w-[9px] h-[11px] shrink-0" />
+                        <span className="font-inter font-medium text-[11px] text-[#82746D] truncate">
+                            {lowongan.lokasi || lowongan.kecamatan || lowongan.alamat_kafe || '-'}
                         </span>
                     </div>
-                    <div className="bg-[#F4ECE9] rounded-md h-5 px-2 flex items-center gap-1">
-                        <img src={iconGaji} alt="Salary Icon" className="w-[12px] h-[9px]" />
-                        <span className="font-inter font-medium text-[11px] text-[#82746D]">
+                    <div className="bg-[#F4ECE9] rounded-md min-h-5 py-0.5 px-2 flex items-center gap-1 max-w-full">
+                        <img src={iconGaji} alt="Salary Icon" className="w-[12px] h-[9px] shrink-0" />
+                        <span className="font-inter font-medium text-[11px] text-[#82746D] truncate">
                             {lowongan.gaji}
                         </span>
                     </div>

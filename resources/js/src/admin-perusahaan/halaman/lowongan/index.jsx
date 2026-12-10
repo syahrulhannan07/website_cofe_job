@@ -219,8 +219,15 @@ const HalamanLowongan = () => {
                             {vacancies.length > 0 ? (
                                 vacancies.map((item) => (
                                     <tr key={item.id} className="hover:bg-[#F3EDE6]/20 transition-colors h-[72px]">
-                                        <td className="px-10 py-4 truncate">
-                                            <span className="font-poppins font-semibold text-[#4B2E2B] text-[14px]">{item.posisi}</span>
+                                        <td className="px-10 py-4">
+                                            <div className="flex flex-col min-w-0">
+                                                <span className="font-poppins font-semibold text-[#4B2E2B] text-[14px] truncate">{item.posisi}</span>
+                                                {item.lokasi && (
+                                                    <span className="font-poppins text-[#4B2E2B]/60 text-[12px] truncate" title={item.lokasi}>
+                                                        {item.lokasi}
+                                                    </span>
+                                                )}
+                                            </div>
                                         </td>
                                         <td className="px-6 py-4">
                                             <span className="font-poppins text-[#4B2E2B]/80 text-[13px] font-medium">{formatDate(item.batas_awal)}</span>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../../../layanan/api';
 import LoadingKopi from '../../../komponen/umum/LoadingKopi';
@@ -20,6 +20,8 @@ const TambahLowongan = () => {
     const interaksi = useInteraksi();
     const [loading, setLoading] = useState(false);
     const [profileIncomplete, setProfileIncomplete] = useState(false);
+    const [alamatUtama, setAlamatUtama] = useState('');
+    const lokasiDiubahManualRef = useRef(false);
     // [UPDATE LOGIC]
     const [statusVerifikasi, setStatusVerifikasi] = useState('Diterima');
     const [formData, setFormData] = useState({
@@ -57,6 +59,7 @@ const TambahLowongan = () => {
     const isEdit = !!id;
 
     useEffect(() => {
+        lokasiDiubahManualRef.current = false;
         checkProfileStatus();
         fetchJenisDokumen();
         if (isEdit) {
@@ -109,6 +112,15 @@ const TambahLowongan = () => {
         try {
             const response = await api.get('/admin/profil-perusahaan');
             const profil = response.data.data;
+            const alamatPerusahaan = (profil.alamat_perusahaan || '').trim();
+            setAlamatUtama(alamatPerusahaan);
+
+            if (!isEdit && alamatPerusahaan && !lokasiDiubahManualRef.current) {
+                setFormData(prev => (
+                    prev.lokasi ? prev : { ...prev, lokasi: alamatPerusahaan }
+                ));
+            }
+
             if (!profil.nama_perusahaan || !profil.alamat_perusahaan || !profil.logo_perusahaan) {
                 setProfileIncomplete(true);
             } else {
@@ -123,6 +135,9 @@ const TambahLowongan = () => {
 
     const handleChange = (e) => {
         const { name, value } = e.target;
+        if (name === 'lokasi') {
+            lokasiDiubahManualRef.current = true;
+        }
         setFormData(prev => ({ ...prev, [name]: value }));
     };
 
@@ -412,19 +427,37 @@ const TambahLowongan = () => {
 
                         {/* 5. Lokasi Penempatan */}
                         <div className="flex flex-col gap-3">
-                            <label className="font-poppins font-semibold text-[15px] text-[#2B1810]">Lokasi Penempatan</label>
+                            <label htmlFor="lokasi-penempatan" className="font-poppins font-semibold text-[15px] text-[#2B1810]">Lokasi Penempatan</label>
                             <div className="relative h-[56px] bg-white border border-[#E7E5E4] rounded-[12px] flex items-center focus-within:border-[#4B2E2B]/40 transition-all">
                                 <div className="absolute left-5">
                                     <img src={LocationIcon} alt="Location" className="w-[18px] h-[22px]" />
                                 </div>
                                 <input 
+                                    id="lokasi-penempatan"
                                     type="text"
                                     name="lokasi"
                                     value={formData.lokasi}
                                     onChange={handleChange}
-                                    placeholder="Contoh: Jl. Senopati No. 12, Jakarta Selatan"
+                                    placeholder="Terisi otomatis dari alamat utama kafe atau isi alamat cabang..."
                                     className="w-full h-full pl-[56px] pr-5 bg-transparent font-poppins text-[16px] text-[#2B1810] placeholder:text-[#A8A29E] outline-none"
                                 />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="font-poppins text-[12px] text-[#78716C]">
+                                    Terisi otomatis dari alamat kafe saat pendaftaran. Ubah secara manual jika penempatan berada di cabang lain.
+                                </p>
+                                {alamatUtama && formData.lokasi !== alamatUtama && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            lokasiDiubahManualRef.current = true;
+                                            setFormData(prev => ({ ...prev, lokasi: alamatUtama }));
+                                        }}
+                                        className="font-poppins text-[12px] font-semibold text-[#4B2E2B] hover:underline cursor-pointer"
+                                    >
+                                        Gunakan alamat utama kafe
+                                    </button>
+                                )}
                             </div>
                         </div>
 
