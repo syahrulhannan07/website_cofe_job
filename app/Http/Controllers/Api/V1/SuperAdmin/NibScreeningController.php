@@ -29,44 +29,48 @@ class NibScreeningController extends Controller
      */
     public function start(Request $request, string $id_nib): Response
     {
-        $nib = Nib::where('id_nib', $id_nib)->first();
-
-        if (!$nib) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'NIB tidak ditemukan.',
-            ], 404);
-        }
-
-        $profilPerusahaan = $nib->profilPerusahaan;
-
-        if (!$profilPerusahaan) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Profil perusahaan tidak terkait dengan NIB ini.',
-            ], 404);
-        }
-
-        // Periksa apakah screening sedang berjalan
-        if (in_array($nib->status_proses_screening, ['Menunggu', 'Sedang_Diproses'])) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Screening sedang berjalan. Tunggu hingga selesai.',
-                'data' => [
-                    'id_nib' => $id_nib,
-                    'status_proses_screening' => $nib->status_proses_screening,
-                ],
-            ], 409);
-        }
-
         DB::beginTransaction();
         try {
+            // Lock baris untuk mencegah baca bersamaan dari dua request
+            $nib = Nib::where('id_nib', $id_nib)->lockForUpdate()->first();
+
+            if (!$nib) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'NIB tidak ditemukan.',
+                ], 404);
+            }
+
+            $profilPerusahaan = $nib->profilPerusahaan;
+
+            if (!$profilPerusahaan) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Profil perusahaan tidak terkait dengan NIB ini.',
+                ], 404);
+            }
+
+            // Periksa apakah screening sedang berjalan (NULL included)
+            if (in_array($nib->status_proses_screening, ['Menunggu', 'Sedang_Diproses'])) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Screening sedang berjalan. Tunggu hingga selesai.',
+                    'data' => [
+                        'id_nib' => $id_nib,
+                        'status_proses_screening' => $nib->status_proses_screening,
+                    ],
+                ], 409);
+            }
+
             // Ubah status proses menjadi Menunggu
             $nib->update([
                 'status_proses_screening' => 'Menunggu',
             ]);
 
-            // Dispatch job ke antrian database
+            // Dispatch job ke antrian database (setelah status berhasil di-update)
             dispatch(new ProcessNibScreeningJob($id_nib));
 
             DB::commit();
@@ -154,38 +158,42 @@ class NibScreeningController extends Controller
      */
     public function resend(Request $request, string $id_nib): Response
     {
-        $nib = Nib::where('id_nib', $id_nib)->first();
-
-        if (!$nib) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'NIB tidak ditemukan.',
-            ], 404);
-        }
-
-        $profilPerusahaan = $nib->profilPerusahaan;
-
-        if (!$profilPerusahaan) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Profil perusahaan tidak terkait dengan NIB ini.',
-            ], 404);
-        }
-
-        // Periksa apakah screening sedang berjalan
-        if (in_array($nib->status_proses_screening, ['Menunggu', 'Sedang_Diproses'])) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Screening sedang berjalan. Tunggu hingga selesai.',
-                'data' => [
-                    'id_nib' => $id_nib,
-                    'status_proses_screening' => $nib->status_proses_screening,
-                ],
-            ], 409);
-        }
-
         DB::beginTransaction();
         try {
+            // Lock baris untuk mencegah baca bersamaan dari dua request
+            $nib = Nib::where('id_nib', $id_nib)->lockForUpdate()->first();
+
+            if (!$nib) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'NIB tidak ditemukan.',
+                ], 404);
+            }
+
+            $profilPerusahaan = $nib->profilPerusahaan;
+
+            if (!$profilPerusahaan) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Profil perusahaan tidak terkait dengan NIB ini.',
+                ], 404);
+            }
+
+            // Periksa apakah screening sedang berjalan
+            if (in_array($nib->status_proses_screening, ['Menunggu', 'Sedang_Diproses'])) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Screening sedang berjalan. Tunggu hingga selesai.',
+                    'data' => [
+                        'id_nib' => $id_nib,
+                        'status_proses_screening' => $nib->status_proses_screening,
+                    ],
+                ], 409);
+            }
+
             // Ubah status proses menjadi Menunggu (hasil lama tetap ada)
             $nib->update([
                 'status_proses_screening' => 'Menunggu',

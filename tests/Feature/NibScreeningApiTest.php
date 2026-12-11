@@ -538,4 +538,270 @@ class NibScreeningApiTest extends TestCase
         $response->assertStatus(409);
         $response->assertJsonPath('message', 'Screening sedang berjalan. Tunggu hingga selesai.');
     }
+
+    /**
+     * Test: Perusahaan baru (Belum_Dimulai) memicu satu job screening saat aksi verifikasi.
+     */
+    public function test_perusahaan_baru_belum_dimulai_memicu_satu_job(): void
+    {
+        // status_proses_screening default adalah 'Belum_Dimulai' (tidak di-set secara eksplisit)
+        $this->createNibRecord(StatusScreening::Belum_Diperiksa->value);
+
+        Queue::fake();
+
+        $nib = Nib::find($this->nibId);
+        $nib->update(['status_proses_screening' => 'Belum_Dimulai']);
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post("/api/v1/super-admin/nib/{$this->nibId}/screening");
+
+        $response->assertStatus(202);
+        Queue::assertPushed(ProcessNibScreeningJob::class, 1);
+    }
+
+    /**
+     * Test: Detail perusahaan dengan status Selesai tidak memicu job baru (GET hanya baca).
+     */
+    public function test_detail_perusahaan_status_selesai_tidak_memicu_job_baru(): void
+    {
+        $this->createNibRecord();
+
+        $nib = Nib::find($this->nibId);
+        $nib->update([
+            'status_proses_screening' => 'Selesai',
+            'status_screening' => StatusScreening::Perlu_Review->value,
+        ]);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->get("/api/v1/super-admin/nib/{$this->nibId}/screening");
+
+        $response->assertStatus(200);
+        Queue::assertNothingPushed();
+    }
+
+    /**
+     * Test: Detail perusahaan dengan status Perlu_Review dan proses Selesai — hasil lama tetap tersimpan.
+     */
+    public function test_detail_perusahaan_perlu_review_hasil_lama_tersimpan(): void
+    {
+        $this->createNibRecord(StatusScreening::Perlu_Review->value);
+
+        $hasilLama = [
+            'id_nib' => $this->nibId,
+            'status_proses' => NibScreeningResultService::STATUS_PROSES_BERHASIL_DENGAN_PERINGATAN,
+            'ringkasan' => ['status_ekstraksi' => 'BERHASIL', 'field_ditemukan' => 2],
+            'perlu_review_manual' => true,
+            'alasan_review' => 'Beberapa informasi tidak lengkap.',
+            'dihasilkan_pada' => now()->subHours(1)->toIso8601String(),
+        ];
+        $nib = Nib::find($this->nibId);
+        $nib->update([
+            'status_proses_screening' => 'Selesai',
+            'status_screening' => StatusScreening::Perlu_Review->value,
+            'hasil_screening' => json_encode($hasilLama, JSON_UNESCAPED_UNICODE),
+            'diperiksa_pada' => now()->subHours(1),
+        ]);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->get("/api/v1/super-admin/nib/{$this->nibId}/screening");
+
+        $response->assertStatus(200);
+        Queue::assertNothingPushed();
+
+        // Hasil lama tidak ditimpa oleh pembukaan detail
+        $nibBaru = Nib::find($this->nibId);
+        $hasilScreening = json_decode($nibBaru->hasil_screening, true);
+        $this->assertSame(NibScreeningResultService::STATUS_PROSES_BERHASIL_DENGAN_PERINGATAN, $hasilScreening['status_proses']);
+        $this->assertTrue($hasilScreening['perlu_review_manual']);
+        $this->assertSame(2, $hasilScreening['ringkasan']['field_ditemukan']);
+    }
+
+    /**
+     * Test: Detail perusahaan dengan status Menunggu tidak dispatch job kedua (409).
+     */
+    public function test_detail_perusahaan_status_menunggu_tidak_dispatch_job_kedua(): void
+    {
+        $this->createNibRecord();
+
+        $nib = Nib::find($this->nibId);
+        $nib->update(['status_proses_screening' => 'Menunggu']);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post("/api/v1/super-admin/nib/{$this->nibId}/screening");
+
+        $response->assertStatus(409);
+        Queue::assertNothingPushed();
+    }
+
+    /**
+     * Test: Detail perusahaan dengan status Sedang_Diproses tidak dispatch job kedua (409).
+     */
+    public function test_detail_perusahaan_status_sedang_diproses_tidak_dispatch_job_kedua(): void
+    {
+        $this->createNibRecord();
+
+        $nib = Nib::find($this->nibId);
+        $nib->update(['status_proses_screening' => 'Sedang_Diproses']);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post("/api/v1/super-admin/nib/{$this->nibId}/screening");
+
+        $response->assertStatus(409);
+        Queue::assertNothingPushed();
+    }
+
+    /**
+     * Test: Screening ulang manual tetap berfungsi untuk perusahaan lama.
+     */
+    public function test_screening_ulang_manual_tetap_berfungsi(): void
+    {
+        $this->createNibRecord(StatusScreening::Perlu_Review->value);
+
+        $nib = Nib::find($this->nibId);
+        $nib->update([
+            'status_proses_screening' => 'Selesai',
+            'status_screening' => StatusScreening::Perlu_Review->value,
+        ]);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post("/api/v1/super-admin/nib/{$this->nibId}/screening/ulang");
+
+        $response->assertStatus(202);
+        Queue::assertPushed(ProcessNibScreeningJob::class, 1);
+        $response->assertJsonPath('data.status_proses_screening', 'Menunggu');
+    }
+
+    /**
+     * Test: Status Belum_Dimulai tetap memulai screening.
+     */
+    public function test_status_belum_dimulai_tetap_memulai_screening(): void
+    {
+        $this->createNibRecord(StatusScreening::Belum_Diperiksa->value);
+
+        $nib = Nib::find($this->nibId);
+        $nib->update(['status_proses_screening' => 'Belum_Dimulai']);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post("/api/v1/super-admin/nib/{$this->nibId}/screening");
+
+        $response->assertStatus(202);
+        Queue::assertPushed(ProcessNibScreeningJob::class, 1);
+    }
+
+    /**
+     * Test: Status Selesai tidak otomatis memulai screening (GET hanya baca).
+     */
+    public function test_status_selesai_tidak_otomatis_memulai_screening(): void
+    {
+        $this->createNibRecord(StatusScreening::Perlu_Review->value);
+
+        $nib = Nib::find($this->nibId);
+        $nib->update([
+            'status_proses_screening' => 'Selesai',
+            'status_screening' => StatusScreening::Lulus->value,
+        ]);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->get("/api/v1/super-admin/nib/{$this->nibId}/screening");
+
+        $response->assertStatus(200);
+        Queue::assertNothingPushed();
+    }
+
+    /**
+     * Test: Status Gagal tidak otomatis memulai screening.
+     */
+    public function test_status_gagal_tidak_otomatis_memulai_screening(): void
+    {
+        $this->createNibRecord(StatusScreening::Belum_Diperiksa->value);
+
+        $nib = Nib::find($this->nibId);
+        $nib->update([
+            'status_proses_screening' => 'Gagal',
+            'status_screening' => StatusScreening::Belum_Diperiksa->value,
+        ]);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->get("/api/v1/super-admin/nib/{$this->nibId}/screening");
+
+        $response->assertStatus(200);
+        Queue::assertNothingPushed();
+    }
+
+    /**
+     * Test: Request pertama berhasil mengklaim screening, request kedua ketika screening
+     * berjalan menerima HTTP 409. Hanya satu job yang di-dispatch.
+     */
+    public function test_request_pertama_berhasil_klaim_screening(): void
+    {
+        $this->createNibRecord(StatusScreening::Belum_Diperiksa->value);
+
+        $nib = Nib::find($this->nibId);
+        $nib->update(['status_proses_screening' => 'Belum_Dimulai']);
+
+        Queue::fake();
+
+        // Request pertama berhasil
+        $response1 = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post("/api/v1/super-admin/nib/{$this->nibId}/screening");
+        $response1->assertStatus(202);
+
+        // Request kedua ditolak karena status sudah Menunggu
+        $response2 = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post("/api/v1/super-admin/nib/{$this->nibId}/screening");
+        $response2->assertStatus(409);
+
+        // Hanya satu job yang di-dispatch
+        $jobs = Queue::pushed(ProcessNibScreeningJob::class);
+        $this->assertCount(1, $jobs);
+    }
+
+    /**
+     * Test: Endpoint screening ulang memiliki perlindungan yang sama (409 ketika sedang berjalan).
+     */
+    public function test_endpoint_screening_ulang_perlindungan_sama(): void
+    {
+        $this->createNibRecord(StatusScreening::Belum_Diperiksa->value);
+
+        $nib = Nib::find($this->nibId);
+        $nib->update(['status_proses_screening' => 'Menunggu']);
+
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post("/api/v1/super-admin/nib/{$this->nibId}/screening/ulang");
+
+        $response->assertStatus(409);
+        Queue::assertNothingPushed();
+    }
+
+    /**
+     * Test: Record NIB tidak ditemukan tetap menghasilkan response yang benar.
+     */
+    public function test_record_nib_tidak_ditemukan_tetap_response_benar(): void
+    {
+        Queue::fake();
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->superAdminToken)
+            ->post('/api/v1/super-admin/nib/non-existent-id/screening');
+
+        $response->assertStatus(404);
+        Queue::assertNothingPushed();
+    }
 }

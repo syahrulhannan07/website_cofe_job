@@ -41,8 +41,9 @@ const DetailVerifikasi = () => {
     const [deskripsiExpanded, setDeskripsiExpanded] = useState(false);
     const [showDokumenDetail, setShowDokumenDetail] = useState(false);
     const pollingInterval = useRef(null);
+    const isScreeningRequestRef = useRef(false);
 
-    useEffect(() => {
+        useEffect(() => {
         const muatData = async () => {
             setSedangMemuat(true);
             try {
@@ -53,21 +54,35 @@ const DetailVerifikasi = () => {
                 if (perusahaan?.nib?.id_nib) {
                     await muatScreening(perusahaan.nib.id_nib);
 
-                    // Auto-start screening setiap kali detail dibuka, kecuali sedang berjalan.
-                    // Ini memastikan data diperbarui baik untuk pertama maupun penekanan berikutnya.
                     const statusProses = perusahaan.nib.status_proses_screening;
+                    const hasilScreeningTersedia = Boolean(
+                        perusahaan.nib?.hasil_screening
+                    );
+
+                    // Jika status NULL:
+                    // - tanpa hasil sebelumnya -> diperlakukan Belum_Dimulai (auto-start)
+                    // - dengan hasil screening lama -> diperlakukan Selesai (tidak auto-start)
+                    let statusEfektif = statusProses;
+                    if (statusProses == null) {
+                        statusEfektif = hasilScreeningTersedia
+                            ? "Selesai"
+                            : "Belum_Dimulai";
+                    }
+
+                    // Jika proses sedang berjalan, mulai polling tapi jangan dispatch job baru.
                     if (
-                        statusProses !== "Menunggu" &&
-                        statusProses !== "Sedang_Diproses"
+                        statusEfektif === "Menunggu" ||
+                        statusEfektif === "Sedang_Diproses"
                     ) {
-                        await mulaiScreening(perusahaan.nib.id_nib);
-                    } else if (
-                        statusProses === "Menunggu" ||
-                        statusProses === "Sedang_Diproses"
-                    ) {
-                        // Mulai polling jika proses masih berjalan
                         mulaiPolling(perusahaan.nib.id_nib);
                     }
+                    // Hanya auto-start untuk perusahaan baru (Belum_Dimulai, termasuk NULL
+                    // yang benar-benar belum pernah diproses).
+                    else if (statusEfektif === "Belum_Dimulai") {
+                        await mulaiScreening(perusahaan.nib.id_nib);
+                    }
+                    // Selesai, Gagal, atau NULL dengan hasil sebelumnya: tidak auto-start,
+                    // tunggu aksi manual melalui tombol Jalankan Screening Ulang.
                 }
             } catch (err) {
                 console.error("Gagal memuat detail:", err);
@@ -140,6 +155,13 @@ const DetailVerifikasi = () => {
     };
 
     const mulaiScreening = async (idNib) => {
+        // Synchronous guard: mencegah double dispatch jika tombol ditekan berulang
+        // kali atau pemanggilan secara beruntun dari useEffect.
+        if (isScreeningRequestRef.current) {
+            return;
+        }
+        isScreeningRequestRef.current = true;
+        setSedangMemuatScreening(true);
         try {
             const respons = await api.post(
                 `/super-admin/nib/${idNib}/screening`,
@@ -158,11 +180,19 @@ const DetailVerifikasi = () => {
                 // Sudah berjalan, mulai polling
                 mulaiPolling(idNib);
             }
+        } finally {
+            isScreeningRequestRef.current = false;
+            setSedangMemuatScreening(false);
         }
     };
 
     const jalankanScreeningUlang = async () => {
         if (!data?.nib?.id_nib) return;
+        // Synchronous guard: mencegah double dispatch jika tombol ditekan berulang kali.
+        if (isScreeningRequestRef.current) {
+            return;
+        }
+        isScreeningRequestRef.current = true;
         const idNib = data.nib.id_nib;
         setSedangMemuatScreening(true);
         setPesanErrorScreening("");
@@ -188,6 +218,7 @@ const DetailVerifikasi = () => {
                 mulaiPolling(idNib);
             }
         } finally {
+            isScreeningRequestRef.current = false;
             setSedangMemuatScreening(false);
         }
     };
