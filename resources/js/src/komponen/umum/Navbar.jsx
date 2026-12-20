@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import logoGambar from '../../aset/logo navbar.png';
 import api from '../../layanan/api';
+import layananProfil from '../../layanan/layananProfil';
 import GearIcon from './GearIcon';
 import BellIcon from './BellIcon';
 import { useInteraksi } from './PenyediaInteraksi';
@@ -45,37 +46,50 @@ const BottomNav = ({ items }) => (
 
 const Navbar = () => {
   const interaksi = useInteraksi();
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [userRole, setUserRole] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [userAvatarUrl, setUserAvatarUrl] = useState(null);
+  const [avatarError, setAvatarError] = useState(false);
   const dropdownRef = useRef(null);
+  const mobileDropdownRef = useRef(null);
   const gearRef = useRef(null);
+  const avatarFetchedForTokenRef = useRef(null);
   const [showGearMenu, setShowGearMenu] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
-  useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 20);
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-    };
-  }, []);
-
+  const isLoggedIn = isAuthenticated;
+  const unreadCount = unreadNotificationCount;
   const warnaTeks = isScrolled ? 'text-[#4b2e2b]' : 'text-[#f3ede6]';
+
+  const onOpenChangePassword = useCallback(() => {
+    setShowGearMenu(false);
+    setShowNotifications(false);
+    if (userRole === 'Pelamar') {
+      navigate('/profil', { state: { bukaGantiPassword: true } });
+    }
+  }, [navigate, userRole]);
+
+  const onNavigateProfile = useCallback(() => {
+    setShowGearMenu(false);
+    setShowNotifications(false);
+    const target = userRole === 'Pelamar'
+      ? '/profil'
+      : (userRole === 'Admin_Perusahaan' ? '/admin' : '/super-admin');
+    navigate(target);
+  }, [navigate, userRole]);
 
   const fetchNotifications = async () => {
     try {
       const response = await api.get('/notifikasi');
       if (response.data && response.data.status === 'success') {
         setNotifications(response.data.data || []);
-        setUnreadCount(response.data.meta?.unread_count || 0);
+        setUnreadNotificationCount(response.data.meta?.unread_count || 0);
       }
     } catch (error) {
       console.error('Gagal mengambil notifikasi:', error);
@@ -87,7 +101,7 @@ const Navbar = () => {
       setNotifications(prev =>
         prev.map(n => (n.id === notif.id ? { ...n, dibaca: 1 } : n))
       );
-      setUnreadCount(prev => Math.max(0, prev - 1));
+      setUnreadNotificationCount(prev => Math.max(0, prev - 1));
       api.put(`/notifikasi/${notif.id}/baca`).catch(() => fetchNotifications());
     }
     if (notif.url) {
@@ -99,7 +113,7 @@ const Navbar = () => {
   const handleMarkAllAsRead = async () => {
     try {
       setNotifications(prev => prev.map(n => ({ ...n, dibaca: 1 })));
-      setUnreadCount(0);
+      setUnreadNotificationCount(0);
       await api.put('/notifikasi/baca-semua');
     } catch (error) {
       console.error('Gagal menandai semua notifikasi sebagai dibaca:', error);
@@ -126,32 +140,94 @@ const Navbar = () => {
   };
 
   useEffect(() => {
+    const handleScroll = () => {
+      setIsScrolled(window.scrollY > 20);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, []);
+
+  useEffect(() => {
     const token = localStorage.getItem('token');
     const role = localStorage.getItem('peran');
-    setIsLoggedIn(!!token);
+    setIsAuthenticated(!!token);
     setUserRole(role);
 
-    if (token) {
-      fetchNotifications();
-      const userId = localStorage.getItem('id_pengguna');
-      if (userId && window.Echo) {
-        window.Echo.private(`App.Models.Pengguna.${userId}`)
-          .notification((notification) => {
-            fetchNotifications();
-            interaksi.info(notification?.judul || 'Ada notifikasi baru.');
-          });
-      }
-      return () => {
-        if (userId && window.Echo) {
-          window.Echo.leaveChannel(`App.Models.Pengguna.${userId}`);
-        }
-      };
+    if (!token) {
+      avatarFetchedForTokenRef.current = null;
+      setUserAvatarUrl(null);
+      setAvatarError(false);
+      return;
     }
+
+    fetchNotifications();
+    const userId = localStorage.getItem('id_pengguna');
+    if (userId && window.Echo) {
+      window.Echo.private(`App.Models.Pengguna.${userId}`)
+        .notification((notification) => {
+          fetchNotifications();
+          interaksi.info(notification?.judul || 'Ada notifikasi baru.');
+        });
+    }
+    return () => {
+      if (userId && window.Echo) {
+        window.Echo.leaveChannel(`App.Models.Pengguna.${userId}`);
+      }
+    };
   }, [location]);
 
   useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!isAuthenticated || !token || userRole !== 'Pelamar') {
+      if (userRole !== 'Pelamar') {
+        avatarFetchedForTokenRef.current = null;
+        setUserAvatarUrl(null);
+        setAvatarError(false);
+      }
+      return;
+    }
+
+    if (avatarFetchedForTokenRef.current === token) {
+      return;
+    }
+
+    let isActive = true;
+    avatarFetchedForTokenRef.current = token;
+
+    layananProfil.ambilProfil()
+      .then((respons) => {
+        if (!isActive) return;
+        const rawAvatar = respons?.data?.foto_profil;
+        if (respons?.status === 'success' && rawAvatar) {
+          const resolvedUrl = rawAvatar.startsWith('http')
+            ? rawAvatar
+            : `/storage/${rawAvatar}`;
+          setUserAvatarUrl(resolvedUrl);
+          setAvatarError(false);
+        } else {
+          setUserAvatarUrl(null);
+          setAvatarError(false);
+        }
+      })
+      .catch((error) => {
+        if (!isActive) return;
+        console.error('Gagal mengambil foto profil navbar:', error);
+        setUserAvatarUrl(null);
+        setAvatarError(true);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [isAuthenticated, userRole]);
+
+  useEffect(() => {
     const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+      const clickedDesktopNotif = dropdownRef.current && dropdownRef.current.contains(event.target);
+      const clickedMobileNotif = mobileDropdownRef.current && mobileDropdownRef.current.contains(event.target);
+      if (!clickedDesktopNotif && !clickedMobileNotif) {
         setShowNotifications(false);
       }
       if (gearRef.current && !gearRef.current.contains(event.target)) {
@@ -183,6 +259,7 @@ const Navbar = () => {
 
   return (
     <>
+    {/* Desktop navigation - visible on md+ only */}
     <div className="wadah-navbar flex w-full justify-center mt-4 md:mt-6 px-4 hidden md:flex">
       <nav className={`navigasi-utama flex items-center justify-between w-full max-w-5xl min-h-[56px] md:min-h-[64px] rounded-full ${isScrolled ? 'bg-[#f3ede6] text-[#4b2e2b] shadow-lg shadow-[#4b2e2b]/20' : 'bg-[#4b2e2b] text-[#f3ede6] shadow-lg shadow-[#4b2e2b]/30'} px-3 md:px-6 py-2 md:py-0 gap-2 md:gap-0 fixed top-4 md:top-6 z-[60] left-1/2 -translate-x-1/2 transition-all duration-500 ease-in-out px-6 md:px-10`}>
 
@@ -296,10 +373,7 @@ const Navbar = () => {
                     {showGearMenu && (
                       <div id="panel-pengaturan" className="absolute right-0 top-full mt-2 w-44 rounded-xl bg-[#4b2e2b]/95 backdrop-blur-md border border-[#c69c6d]/30 shadow-2xl z-50 overflow-hidden font-poppins">
                         <button
-                          onClick={() => {
-                            setShowGearMenu(false);
-                            navigate('/profil', { state: { bukaGantiPassword: true } });
-                          }}
+                          onClick={onOpenChangePassword}
                           className={`flex items-center gap-3 w-full px-4 py-3 ${warnaTeks} text-sm font-medium hover:bg-white/5 transition-colors text-left`}
                         >
                           <GearIcon className="w-4 h-4 text-[#c69c6d]" />
@@ -334,6 +408,129 @@ const Navbar = () => {
 
       </nav>
     </div>
+
+    {/* Mobile compact floating top bar - visible on < 768px only */}
+    <header
+      aria-label="Navigasi atas mobile"
+      className="fixed top-3 left-4 right-4 z-40 md:hidden h-14 max-h-14 min-h-[56px] rounded-2xl bg-[#4B2E2B] px-4 shadow-lg flex items-center justify-between"
+    >
+      {/* Kiri (selalu tampil): Logo Coffee Job rata tengah vertikal */}
+      <Link to="/" className="flex items-center h-full shrink-0" aria-label="Beranda CAFE JOB">
+        <img src={logoGambar} alt="Logo CAFE JOB" className="block h-9 w-auto object-contain" />
+      </Link>
+
+      {/* Kanan: kosong saat belum login; tampilkan kontrol saat sudah login */}
+      {isAuthenticated && (
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Notifikasi */}
+          <div className="relative flex items-center" ref={mobileDropdownRef}>
+            <button
+              type="button"
+              onClick={() => {
+                const nextShow = !showNotifications;
+                setShowNotifications(nextShow);
+                setShowGearMenu(false);
+                if (nextShow) {
+                  fetchNotifications();
+                }
+              }}
+              className="relative flex min-w-[40px] min-h-[40px] items-center justify-center rounded-full text-[#F3EDE6] hover:text-[#C69C6D] hover:bg-white/10 transition-colors shrink-0"
+              aria-label="Notifikasi"
+              aria-expanded={showNotifications}
+              aria-controls="panel-notifikasi-mobile"
+            >
+              <BellIcon className="w-5 h-5" />
+              {unreadNotificationCount > 0 && (
+                <span className="absolute top-0.5 right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white shadow-sm ring-1 ring-red-400">
+                  {unreadNotificationCount}
+                </span>
+              )}
+            </button>
+
+            {showNotifications && (
+              <div
+                id="panel-notifikasi-mobile"
+                className="fixed left-4 right-4 top-[76px] ml-auto max-w-sm rounded-xl bg-[#4b2e2b]/95 backdrop-blur-md border border-[#c69c6d]/30 shadow-2xl z-50 overflow-hidden font-poppins text-left"
+              >
+                <div className="flex items-center justify-between px-3 py-2.5 border-b border-[#c69c6d]/20 bg-[#3d2523]">
+                  <span className="text-[#f3ede6] font-bold text-xs">Notifikasi</span>
+                  {unreadNotificationCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllAsRead}
+                      className="text-[#c69c6d] text-[10px] font-semibold hover:opacity-80 transition-opacity"
+                    >
+                      Tandai semua dibaca
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-60 overflow-y-auto divide-y divide-[#c69c6d]/10">
+                  {notifications.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-[#f3ede6]/50 text-xs italic">
+                      Tidak ada notifikasi
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        type="button"
+                        key={n.id}
+                        onClick={() => handleKlikNotifikasi(n)}
+                        className={`w-full px-3 py-2.5 cursor-pointer transition-colors flex items-start gap-2 text-left ${n.dibaca ? 'hover:bg-white/5 bg-transparent' : 'bg-white/5 hover:bg-white/10'}`}
+                      >
+                        {!n.dibaca && <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#c69c6d]" />}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-1">
+                            <h4 className={`text-xs text-[#f3ede6] truncate ${!n.dibaca ? 'font-bold' : 'font-medium'}`}>{n.judul}</h4>
+                          </div>
+                          <p className="text-[11px] text-[#f3ede6]/70 mt-0.5 break-words line-clamp-2">{n.pesan}</p>
+                          <span className="text-[9px] text-[#f3ede6]/40 block mt-0.5">{formatTime(n.dibuat_pada)}</span>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Gear / Ganti Password (khusus Pelamar, hormati guard role) */}
+          {userRole === 'Pelamar' && (
+            <button
+              type="button"
+              onClick={onOpenChangePassword}
+              className="flex min-w-[40px] min-h-[40px] items-center justify-center rounded-full text-[#F3EDE6] hover:text-[#C69C6D] hover:bg-white/10 transition-colors shrink-0"
+              aria-label="Pengaturan akun"
+              title="Ganti Password"
+            >
+              <GearIcon className="w-5 h-5" />
+            </button>
+          )}
+
+          {/* Avatar / Profil */}
+          <button
+            type="button"
+            onClick={onNavigateProfile}
+            className="flex min-w-[40px] min-h-[40px] items-center justify-center rounded-full shrink-0 transition-opacity hover:opacity-90"
+            aria-label={userRole === 'Pelamar' ? 'Profil' : 'Dashboard'}
+            title={userRole === 'Pelamar' ? 'Profil' : 'Dashboard'}
+          >
+            {userRole === 'Pelamar' && userAvatarUrl && !avatarError ? (
+              <img
+                src={userAvatarUrl}
+                alt="Foto Profil"
+                className="w-9 h-9 rounded-full object-cover border border-[#C69C6D]"
+                onError={() => setAvatarError(true)}
+              />
+            ) : (
+              <span className="flex w-9 h-9 items-center justify-center rounded-full border border-[#C69C6D] bg-[#C69C6D]/15 text-[#C69C6D]">
+                <ProfileIcon className="w-5 h-5" />
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+    </header>
+
     <BottomNav items={itemNavigasiBawah} />
     </>
   );
