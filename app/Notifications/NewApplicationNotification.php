@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Mail\Channels\ProtectedMailChannel;
 use App\Models\Lamaran;
 use App\Notifications\Channels\CustomDbChannel;
 use Illuminate\Bus\Queueable;
@@ -22,7 +23,7 @@ class NewApplicationNotification extends Notification implements ShouldQueue
 
     public function via($notifiable): array
     {
-        return [CustomDbChannel::class, 'mail'];
+        return [CustomDbChannel::class, ProtectedMailChannel::class];
     }
 
     public function toMail($notifiable): MailMessage

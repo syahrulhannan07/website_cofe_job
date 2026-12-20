@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Mail\Channels\ProtectedMailChannel;
 use App\Notifications\Channels\CustomDbChannel;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -22,7 +23,7 @@ class NewApplicantRegisteredNotification extends Notification implements ShouldQ
 
     public function via($notifiable): array
     {
-        return [CustomDbChannel::class, 'mail', FcmChannel::class,];
+        return [CustomDbChannel::class, ProtectedMailChannel::class, FcmChannel::class,];
     }
 
     public function toDatabase($notifiable): array

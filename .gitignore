@@ -28,3 +28,15 @@ temp.txt
 /docs/
 /.opencode/
 /AGENTS.md
+
+# Environment & secrets (development only, never upload)
+.env.docker
+.env.backup
+
+# Temp / audit / report files (jangan di-upload ke GitHub)
+DONE_README.txt
+FINAL_PRE_DEPLOYMENT_AUDIT.txt
+runtime-v2-headers.txt
+runtime-v2.html
+docker-compose.dev.yml.before-recovery
+backups/

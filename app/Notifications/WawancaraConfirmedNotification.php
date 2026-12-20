@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Mail\Channels\ProtectedMailChannel;
 use App\Models\Lamaran;
 use App\Notifications\Channels\CustomDbChannel;
 use Illuminate\Bus\Queueable;
@@ -26,7 +27,7 @@ class WawancaraConfirmedNotification extends Notification implements ShouldQueue
     public function via($notifiable): array
     {
         // Kirim ke database (web/mobile) dan mail
-        return [CustomDbChannel::class, 'mail', FcmChannel::class,];
+        return [CustomDbChannel::class, ProtectedMailChannel::class, FcmChannel::class,];
     }
 
     public function viaConnections(): array

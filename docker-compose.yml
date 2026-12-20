@@ -18,12 +18,36 @@ services:
       - redis
     restart: unless-stopped
 
+  worker-email:
+    build: .
+    command:
+      - php
+      - artisan
+      - queue:work
+      - redis
+      - --queue=emails-critical
+      - --tries=3
+      - --max-time=3600
+      - --sleep=3
+      - --timeout=120
+      - --backoff=30
+    env_file:
+      - .env
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - storage_data:/var/www/html/storage
+    restart: unless-stopped
+
   worker:
     build: .
     command:
       - php
       - artisan
       - queue:work
+      - redis
+      - --queue=default
       - --tries=3
       - --max-time=3600
       - --sleep=3

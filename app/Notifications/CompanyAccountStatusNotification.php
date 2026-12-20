@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Mail\Channels\ProtectedMailChannel;
 use App\Notifications\Channels\CustomDbChannel;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -21,7 +22,7 @@ class CompanyAccountStatusNotification extends Notification implements ShouldQue
 
     public function via($notifiable): array
     {
-        return [CustomDbChannel::class, 'mail'];
+        return [CustomDbChannel::class, ProtectedMailChannel::class];
     }
 
     public function toMail($notifiable): MailMessage

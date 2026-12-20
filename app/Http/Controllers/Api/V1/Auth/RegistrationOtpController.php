@@ -3,12 +3,13 @@
 namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SendOtpEmailJob;
 use App\Mail\OtpRegistrasiMail;
 use App\Models\Pengguna;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class RegistrationOtpController extends Controller
@@ -16,6 +17,7 @@ class RegistrationOtpController extends Controller
     private const TTL_MINUTES = 10;
     private const RESEND_SECONDS = 60;
     private const MAX_ATTEMPTS = 5;
+    private const MAX_REQUESTS_PER_WINDOW = 3;
 
     public function kirim(Request $request)
     {
@@ -57,6 +59,34 @@ class RegistrationOtpController extends Controller
             return response()->json($payload, $status);
         }
 
+        // Rate limit: maksimal 3 permintaan OTP per 15 menit per email (atomic)
+        $emailRateKey = 'otp_rate_email:' . $tipe . ':' . sha1($email);
+        $emailInitialized = Cache::add($emailRateKey, 1, now()->addMinutes(15));
+        if (!$emailInitialized) {
+            $emailCount = (int) Cache::increment($emailRateKey);
+            if ($emailCount > self::MAX_REQUESTS_PER_WINDOW) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Terlalu banyak permintaan OTP untuk email ini. Silakan coba lagi dalam 15 menit.',
+                ], 429);
+            }
+        }
+
+        // Rate limit: maksimal 3 permintaan OTP per 15 menit per IP (atomic)
+        $ip = $request->ip();
+        $ipRateKey = 'otp_rate_ip:' . $tipe . ':' . sha1($ip);
+        $ipInitialized = Cache::add($ipRateKey, 1, now()->addMinutes(15));
+        if (!$ipInitialized) {
+            $ipCount = (int) Cache::increment($ipRateKey);
+            if ($ipCount > self::MAX_REQUESTS_PER_WINDOW) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Terlalu banyak permintaan OTP dari IP ini. Silakan coba lagi dalam 15 menit.',
+                ], 429);
+            }
+        }
+
+        // Cooldown resend
         $cacheKey = $this->cacheKey($tipe, $email);
         $existing = Cache::get($cacheKey);
         if (is_array($existing) && isset($existing['sent_at'])) {
@@ -72,36 +102,74 @@ class RegistrationOtpController extends Controller
             }
         }
 
-        $kodeOtp = (string) random_int(100000, 999999);
-
-        Cache::put($cacheKey, [
-            'hash' => Hash::make($kodeOtp),
-            'attempts' => 0,
-            'sent_at' => now()->timestamp,
-            'email' => $email,
-            'tipe' => $tipe,
-        ], now()->addMinutes(self::TTL_MINUTES));
-
-        try {
-            Mail::to($email)->send(new OtpRegistrasiMail($nama, $kodeOtp, self::TTL_MINUTES));
-        } catch (\Throwable $e) {
-            Cache::forget($cacheKey);
-            report($e);
+        // Race condition prevention: atomic mutex lock (5 detik)
+        $lockKey = 'otp_lock:' . $tipe . ':' . sha1($email);
+        if (!Cache::add($lockKey, 1, now()->addSeconds(5))) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal mengirim kode OTP. Pastikan email aktif dan coba lagi.',
-            ], 500);
+                'message' => 'Permintaan OTP sedang diproses. Silakan tunggu sebentar.',
+            ], 429);
         }
 
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Kode OTP telah dikirim ke email Anda.',
-            'data' => [
+        try {
+            $kodeOtp = (string) random_int(100000, 999999);
+
+            Cache::put($cacheKey, [
+                'hash' => Hash::make($kodeOtp),
+                'attempts' => 0,
+                'sent_at' => now()->timestamp,
                 'email' => $email,
-                'kadaluarsa_menit' => self::TTL_MINUTES,
-                'kirim_ulang_detik' => self::RESEND_SECONDS,
-            ],
-        ], 200);
+                'tipe' => $tipe,
+                'status' => 'queued',
+            ], now()->addMinutes(self::TTL_MINUTES));
+
+            try {
+                SendOtpEmailJob::dispatch($email, $nama, $kodeOtp, $tipe, self::TTL_MINUTES)
+                    ->onConnection('redis')
+                    ->onQueue('emails-critical');
+            } catch (\Throwable $e) {
+                // Job dispatch gagal — jangan hapus OTP dari cache, biarkan expired sendiri
+                $data = Cache::get($cacheKey);
+                if (is_array($data)) {
+                    $data['status'] = 'dispatch_failed';
+                    Cache::put($cacheKey, $data, now()->addMinutes(self::TTL_MINUTES));
+                }
+                Log::error('SendOtpEmailJob dispatch failed', [
+                    'email' => $email,
+                    'tipe' => $tipe,
+                    'exception' => $e->getMessage(),
+                ]);
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Gagal mengantrekan pengiriman OTP. Silakan coba lagi.',
+                ], 500);
+            }
+
+            Cache::forget($lockKey);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Kode OTP telah diantrekan untuk dikirim ke email Anda.',
+                'data' => [
+                    'email' => $email,
+                    'email_status' => 'queued',
+                    'kadaluarsa_menit' => self::TTL_MINUTES,
+                    'kirim_ulang_detik' => self::RESEND_SECONDS,
+                ],
+            ], 200);
+
+        } catch (\Throwable $e) {
+            Cache::forget($lockKey);
+            Log::error('OTP processing failed', [
+                'email' => $email,
+                'tipe' => $tipe,
+                'exception' => $e->getMessage(),
+            ]);
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal memproses permintaan OTP. Silakan coba lagi.',
+            ], 500);
+        }
     }
 
     public static function verifikasiKode(string $tipe, string $email, string $kodeOtp): array

@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Mail\Channels\ProtectedMailChannel;
 use App\Models\ProfilPerusahaan;
 use App\Notifications\Channels\CustomDbChannel;
 use Illuminate\Bus\Queueable;
@@ -35,7 +36,7 @@ class CompanyVerificationStatusNotification extends Notification implements Shou
 
     public function via($notifiable): array
     {
-        return [CustomDbChannel::class, 'mail'];
+        return [CustomDbChannel::class, ProtectedMailChannel::class];
     }
 
     public function toMail($notifiable): MailMessage

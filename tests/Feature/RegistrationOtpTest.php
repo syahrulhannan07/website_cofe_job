@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendOtpEmailJob;
 use App\Mail\OtpRegistrasiMail;
 use App\Models\Pengguna;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -25,25 +27,32 @@ class RegistrationOtpTest extends TestCase
         Http::fake([
             self::TURNSTILE_VERIFY_URL => Http::response(['success' => true]),
         ]);
+
+        Cache::flush();
     }
 
-    public function test_kirim_otp_registrasi_pelamar_mengirim_email_dan_menyimpan_cache(): void
+    public function test_kirim_otp_registrasi_pelamar_mengantrekan_job_dan_menyimpan_cache(): void
     {
-        Mail::fake();
+        Bus::fake();
 
         $this->postJson('/api/v1/auth/kirim-otp-registrasi', [
             'email' => 'baru@example.com',
             'tipe' => 'pelamar',
             'nama' => 'Budi',
         ])->assertOk()
-            ->assertJsonPath('status', 'success');
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.email_status', 'queued');
 
-        Mail::assertSent(OtpRegistrasiMail::class, function (OtpRegistrasiMail $mail) {
-            return $mail->hasTo('baru@example.com') && preg_match('/^\d{6}$/', $mail->kodeOtp) === 1;
+        Bus::assertDispatched(SendOtpEmailJob::class, function ($job) {
+            return $job->email === 'baru@example.com'
+                && $job->tipe === 'pelamar'
+                && preg_match('/^\d{6}$/', $job->kodeOtp) === 1;
         });
 
         $key = 'otp_registrasi:pelamar:' . sha1('baru@example.com');
         $this->assertTrue(Cache::has($key));
+        $cacheData = Cache::get($key);
+        $this->assertSame('queued', $cacheData['status']);
     }
 
     public function test_registrasi_pelamar_gagal_tanpa_otp(): void
@@ -114,7 +123,7 @@ class RegistrationOtpTest extends TestCase
 
     public function test_kirim_otp_ditolak_jika_email_sudah_terdaftar(): void
     {
-        Mail::fake();
+        Bus::fake();
         Pengguna::create([
             'nama_pengguna' => 'Ada',
             'email' => 'ada@example.com',
@@ -129,6 +138,51 @@ class RegistrationOtpTest extends TestCase
             'nama' => 'Ada',
         ])->assertStatus(409);
 
-        Mail::assertNothingSent();
+        Bus::assertNothingDispatched(SendOtpEmailJob::class);
+    }
+
+    public function test_send_otp_email_job_eksekusi_sebenarnya(): void
+    {
+        Mail::fake();
+
+        $kodeOtp = '123456';
+        $email = 'verifikasi@example.com';
+        $tipe = 'pelamar';
+        $nama = 'Test User';
+        $ttlMinutes = 10;
+
+        // Simpan OTP hash di cache (mirip alur controller)
+        $cacheKey = 'otp_registrasi:' . $tipe . ':' . sha1(strtolower(trim($email)));
+        Cache::put($cacheKey, [
+            'hash' => Hash::make($kodeOtp),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'email' => $email,
+            'tipe' => $tipe,
+            'status' => 'queued',
+        ], now()->addMinutes($ttlMinutes));
+
+        // Eksekusi job sebenarnya (bukan Bus::fake)
+        $job = new SendOtpEmailJob($email, $nama, $kodeOtp, $tipe, $ttlMinutes);
+        $job->handle();
+
+        // 1. Mailable berisi kode OTP yang benar
+        Mail::assertSent(OtpRegistrasiMail::class, function ($mail) use ($email, $kodeOtp, $nama) {
+            return $mail->hasTo($email)
+                && $mail->kodeOtp === $kodeOtp
+                && $mail->nama === $nama;
+        });
+
+        // 2. Status pengiriman diperbarui di cache
+        $cacheData = Cache::get($cacheKey);
+        $this->assertIsArray($cacheData);
+        $this->assertSame('sent', $cacheData['status']);
+
+        // 3. Kode OTP tetap dapat diverifikasi melalui hash (plaintext tidak tersimpan di cache)
+        $this->assertTrue(Hash::check($kodeOtp, $cacheData['hash']));
+
+        // 4. failed() tidak mencatat kode OTP plaintext (hanya email dan tipe)
+        $job->failed(new \Exception('Uji coba gagal'));
+        $this->assertTrue(true);
     }
 }

@@ -5,9 +5,9 @@ namespace App\Http\Controllers\Api\V1\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\Pengguna;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
 class ResetPasswordController extends Controller
@@ -31,13 +31,12 @@ class ResetPasswordController extends Controller
             ], 422);
         }
 
-        // 1. Cek token di database
+        // 1. Cek token di database berdasarkan email
         $resetData = DB::table('password_reset_tokens')
             ->where('email', $request->email)
-            ->where('token', $request->token)
             ->first();
 
-        if (!$resetData) {
+        if (!$resetData || !Hash::check($request->token, $resetData->token)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Token reset password tidak valid atau sudah kadaluarsa.'
