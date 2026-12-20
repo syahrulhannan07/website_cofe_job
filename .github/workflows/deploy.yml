@@ -15,6 +15,22 @@ jobs:
     name: Run Tests
     runs-on: ubuntu-latest
 
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      REDIS_CLIENT: predis
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -43,6 +59,38 @@ jobs:
 
       - name: Generate app key
         run: php artisan key:generate
+
+      - name: Wait for Redis
+        run: |
+          php <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+
+          $host = getenv('REDIS_HOST') ?: '127.0.0.1';
+          $port = (int) (getenv('REDIS_PORT') ?: 6379);
+
+          for ($i = 1; $i <= 30; $i++) {
+              try {
+                  $client = new Predis\Client([
+                      'scheme' => 'tcp',
+                      'host' => $host,
+                      'port' => $port,
+                      'timeout' => 2.0,
+                      'read_write_timeout' => 2.0,
+                  ]);
+                  if ((string) $client->ping() === 'PONG') {
+                      echo "Redis is ready at {$host}:{$port}\n";
+                      exit(0);
+                  }
+              } catch (Throwable $e) {
+                  echo "Waiting for Redis ({$i}/30): {$e->getMessage()}\n";
+              }
+              sleep(1);
+          }
+
+          fwrite(STDERR, "ERROR: Redis is not ready at {$host}:{$port}\n");
+          exit(1);
+          PHP
 
       - name: Run PHPUnit tests
         run: php artisan test
