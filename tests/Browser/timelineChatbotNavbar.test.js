@@ -155,6 +155,7 @@ async function setupMockApi(page) {
 }
 
 for (const vp of [
+    { name: 'Desktop 1366x600 (pendek)', width: 1366, height: 600, isMobile: false, isShort: true },
     { name: 'Desktop 1366x768', width: 1366, height: 768, isMobile: false },
     { name: 'Desktop 1920x1080', width: 1920, height: 1080, isMobile: false },
     { name: 'Tablet 768x1024', width: 768, height: 1024, isMobile: false },
@@ -174,7 +175,8 @@ for (const vp of [
 
             await page.evaluate(() => window.scrollTo(0, 600));
             await page.waitForTimeout(200);
-            const topAfter = (await navLocator.boundingBox()).y;
+            const navBox = await navLocator.boundingBox();
+            const topAfter = navBox.y;
             assert.ok(Math.abs(topAfter - topBefore) < 2, `Navbar bergeser saat scroll: ${topBefore} -> ${topAfter}`);
 
             const navZ = await navLocator.evaluate((el) => Number(getComputedStyle(el).zIndex));
@@ -186,10 +188,23 @@ for (const vp of [
             const chatBox = await dialog.boundingBox();
             const chatZ = await dialog.evaluate((el) => Number(getComputedStyle(el).zIndex));
             assert.ok(navZ > chatZ, `Navbar z-index (${navZ}) harus > Chatbot z-index (${chatZ})`);
+            assert.ok(
+                chatBox.y >= navBox.y + navBox.height + 8,
+                `Chatbot tumpang tindih dengan navbar: chatTop=${chatBox.y}, navBottom=${navBox.y + navBox.height}`
+            );
 
             if (!vp.isMobile) {
+                const launcherBox = await page.getByRole('button', { name: 'Tutup bantuan AI' }).boundingBox();
+                assert.ok(
+                    chatBox.y + chatBox.height <= launcherBox.y + 1,
+                    `Chatbot tumpang tindih dengan tombol launcher: chatBottom=${chatBox.y + chatBox.height}, launcherTop=${launcherBox.y}`
+                );
                 assert.ok(chatBox.width >= 360 && chatBox.width <= 420, `Lebar desktop di luar rentang: ${chatBox.width}`);
-                assert.ok(chatBox.height >= 480 && chatBox.height <= 560, `Tinggi desktop di luar rentang: ${chatBox.height}`);
+                if (vp.isShort) {
+                    assert.ok(chatBox.height >= 360 && chatBox.height <= 460, `Tinggi desktop pendek di luar rentang: ${chatBox.height}`);
+                } else {
+                    assert.ok(chatBox.height >= 480 && chatBox.height <= 560, `Tinggi desktop di luar rentang: ${chatBox.height}`);
+                }
             } else {
                 assert.ok(Math.abs(chatBox.width - Math.min(400, vp.width - 32)) <= 2, `Lebar mobile tidak sesuai: ${chatBox.width}`);
             }

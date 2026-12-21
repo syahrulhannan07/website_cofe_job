@@ -160,7 +160,7 @@ const FloatingChatbot = ({ isLoggedIn, userRole }) => {
           role="dialog"
           aria-modal="false"
           aria-label="Jendela Bantuan AI CafeBot"
-          className="chatbot-popup fixed right-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-50 w-[calc(100vw-32px)] max-w-[400px] h-[min(500px,calc(100dvh-11.25rem-env(safe-area-inset-bottom)))] md:right-6 md:bottom-[5.25rem] md:w-[390px] md:max-w-[calc(100vw-48px)] md:h-[520px] md:max-h-[calc(100dvh-7.5rem)] flex flex-col bg-[#F3EDE6] rounded-[18px] shadow-[0_20px_50px_rgba(75,46,43,0.28)] border border-[#C69C6D]/40 overflow-hidden animate-chatbot-slide-up"
+          className="chatbot-popup fixed right-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-50 w-[calc(100vw-32px)] max-w-[400px] h-[min(500px,calc(100dvh-11.25rem-env(safe-area-inset-bottom)))] md:right-6 md:bottom-[6.25rem] md:w-[390px] md:max-w-[calc(100vw-48px)] md:h-[520px] md:max-h-[calc(100dvh-13rem)] flex flex-col bg-[#F3EDE6] rounded-[18px] shadow-[0_20px_50px_rgba(75,46,43,0.28)] border border-[#C69C6D]/40 overflow-hidden animate-chatbot-slide-up"
         >
           {/* Header */}
           <div className="shrink-0 h-[68px] px-4 flex items-center justify-between gap-3 bg-[#4B2E2B] text-[#F3EDE6] border-b border-[#C69C6D]/35">
