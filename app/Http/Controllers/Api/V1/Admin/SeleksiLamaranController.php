@@ -91,6 +91,7 @@ class SeleksiLamaranController extends Controller
                     'status_lama' => 'Diproses',
                     'status_baru' => 'Dalam Review',
                     'keterangan' => 'Dalam review.',
+                    'dibuat_pada' => now(),
                 ]);
 
                 event(new \App\Events\LamaranReviewed($lamaran->load(['lowongan.perusahaan', 'profil.pengguna'])));

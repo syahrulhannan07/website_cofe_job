@@ -6,6 +6,7 @@ import api from '../../layanan/api';
 import Step5FaceVerification from '../melamar/komponen/Step5FaceVerification';
 import { useInteraksi } from '../../komponen/umum/PenyediaInteraksi';
 import { useNotifikasiRealtime } from '../../hooks/useNotifikasiRealtime';
+import { formatTanggalWIB, formatWaktuWIB } from '../../layanan/formatTanggal';
 
 const DetailStatusLamaran = () => {
     const { id } = useParams();
@@ -30,14 +31,17 @@ const DetailStatusLamaran = () => {
                 if (response.data.status === 'success') {
                     const apiData = response.data.data;
 
+                    const logKirim = apiData.timeline.find(
+                        (log) => log.status === 'Diproses' && log.keterangan === 'Lamaran berhasil dikirim.'
+                    ) || apiData.timeline.find((log) => log.status === 'Diproses')
+                        || apiData.timeline[apiData.timeline.length - 1];
+
                     const mappedData = {
                         posisi: apiData.posisi,
                         nama_perusahaan: apiData.nama_kafe,
                         logo_perusahaan: apiData.logo_kafe,
                         nama_pelamar: apiData.nama_pelamar,
-                        tanggal_lamar: apiData.timeline[apiData.timeline.length - 1]?.waktu
-                            ? new Date(apiData.timeline[apiData.timeline.length - 1].waktu).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-                            : 'Tanggal tidak tersedia',
+                        tanggal_lamar: formatTanggalWIB(logKirim?.waktu),
                         status: apiData.status_saat_ini,
                         timeline: apiData.timeline.map((log) => {
                             let judul = log.status;
@@ -73,7 +77,7 @@ const DetailStatusLamaran = () => {
 
                             return {
                                 judul: judul,
-                                waktu: new Date(log.waktu).toLocaleString('id-ID', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute:'2-digit' }).replace(' pukul ', ' - '),
+                                waktu: formatWaktuWIB(log.waktu),
                                 deskripsi: deskripsi,
                                 selesai: true,
                                 hasButton: hasButton,
@@ -412,7 +416,7 @@ const DetailStatusLamaran = () => {
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                                                 </svg>
                                                 <span className="font-poppins font-semibold text-[13px] text-[#2D1B18]">
-                                                    {new Date(wawancara.tanggal).toLocaleString('id-ID', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute:'2-digit' }).replace(' pukul ', ' - ')}
+                                                    {formatWaktuWIB(wawancara.tanggal)}
                                                 </span>
                                             </div>
                                         </div>
@@ -442,7 +446,7 @@ const DetailStatusLamaran = () => {
                                     <p className="font-semibold">Hadir · Identitas terverifikasi</p>
                                     <p className="mt-1 leading-relaxed">Presensi Anda sudah tercatat. Perusahaan telah diberi tahu bahwa Anda hadir dan siap diwawancarai.</p>
                                     {wawancara.status_jadwal === 'Selesai' && <p className="mt-2 text-xs">Status jadwal otomatis ditandai Selesai setelah presensi berhasil.</p>}
-                                                                        <p className="mt-2 text-xs">Waktu presensi: {new Date(wawancara.presensi.waktu_presensi).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' })} WIB</p>
+                                    <p className="mt-2 text-xs">Waktu presensi: {formatWaktuWIB(wawancara.presensi.waktu_presensi)} WIB</p>
                                 </div>
                             ) : wawancara && (
                                 <>

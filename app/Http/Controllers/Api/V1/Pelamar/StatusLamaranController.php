@@ -40,6 +40,16 @@ class StatusLamaranController extends Controller
         }
 
         $data = $lamaran->map(function ($item) {
+            $logKirim = $item->logStatus
+                ->where('status_baru', 'Diproses')
+                ->where('keterangan', 'Lamaran berhasil dikirim.')
+                ->sortBy('dibuat_pada')
+                ->first()
+                ?? $item->logStatus
+                    ->where('status_baru', 'Diproses')
+                    ->sortBy('dibuat_pada')
+                    ->first();
+
             return [
                 'id_lamaran' => $item->id_lamaran,
                 'nama_kafe' => $item->lowongan->perusahaan->nama_perusahaan ?? null,
@@ -48,6 +58,7 @@ class StatusLamaranController extends Controller
                 // Status pill selalu dari DB (Diproses/Wawancara/Diterima/Ditolak)
                 'status' => $item->status,
                 'dibuat_pada' => $item->created_at?->toIso8601String(),
+                'dikirim_pada' => $logKirim?->dibuat_pada?->toIso8601String() ?? $item->created_at?->toIso8601String(),
                 'diperbarui_pada' => $item->updated_at?->toIso8601String(),
             ];
         });
@@ -85,6 +96,7 @@ class StatusLamaranController extends Controller
                 'status_saat_ini' => $lamaran->status,
                 'timeline' => $lamaran->logStatus()
                     ->orderBy('dibuat_pada', 'desc')
+                    ->orderBy('id', 'desc')
                     ->get()
                     ->map(function ($log) {
                         return [

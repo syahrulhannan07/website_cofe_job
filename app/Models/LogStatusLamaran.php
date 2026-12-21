@@ -25,4 +25,15 @@ class LogStatusLamaran extends Model
     {
         return $this->belongsTo(Lamaran::class, 'id_lamaran', 'id_lamaran');
     }
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $log): void {
+            // Pastikan timestamp selalu berasal dari backend (config('app.timezone')),
+            // bukan default CURRENT_TIMESTAMP sesi database yang bisa berbeda timezone.
+            if ($log->dibuat_pada === null) {
+                $log->dibuat_pada = now();
+            }
+        });
+    }
 }

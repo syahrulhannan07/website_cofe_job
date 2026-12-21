@@ -143,6 +143,7 @@ const Navbar = () => {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 20);
     };
+    handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', handleScroll);
@@ -260,8 +261,8 @@ const Navbar = () => {
   return (
     <>
     {/* Desktop navigation - visible on md+ only */}
-    <div className="wadah-navbar flex w-full justify-center mt-4 md:mt-6 px-4 hidden md:flex">
-      <nav className={`navigasi-utama flex items-center justify-between w-full max-w-5xl min-h-[56px] md:min-h-[64px] rounded-full ${isScrolled ? 'bg-[#f3ede6] text-[#4b2e2b] shadow-lg shadow-[#4b2e2b]/20' : 'bg-[#4b2e2b] text-[#f3ede6] shadow-lg shadow-[#4b2e2b]/30'} px-3 md:px-6 py-2 md:py-0 gap-2 md:gap-0 fixed top-4 md:top-6 z-[60] left-1/2 -translate-x-1/2 transition-all duration-500 ease-in-out px-6 md:px-10`}>
+    <div className="wadah-navbar hidden md:flex w-full justify-center px-4">
+      <nav className={`navigasi-utama flex items-center justify-between w-[calc(100%-2rem)] max-w-5xl min-h-[56px] md:min-h-[64px] rounded-full ${isScrolled ? 'bg-[#f3ede6] text-[#4b2e2b] shadow-lg shadow-[#4b2e2b]/20 border border-[#4b2e2b]/10' : 'bg-[#4b2e2b] text-[#f3ede6] shadow-lg shadow-[#4b2e2b]/30'} px-6 md:px-10 gap-2 md:gap-0 fixed top-4 md:top-6 z-[60] left-1/2 -translate-x-1/2 transition-colors duration-300 ease-in-out`}>
 
         <div className="grup-kiri flex items-center gap-3 md:gap-8 flex-1 min-w-0 justify-start">
           <div className="area-logo flex flex-col items-center justify-center w-[32px] h-[40px] md:w-[40px] md:h-[48px] shrink-0">
@@ -295,7 +296,7 @@ const Navbar = () => {
                 Masuk
               </Link>
               <Link to="/daftar" className="tombol-daftar hidden md:flex flex-row items-center justify-center bg-[#c69c6d] rounded-[15px] w-[66px] h-[31px] hover:bg-opacity-90 transition-opacity shrink-0">
-                <span className={`teks-daftar font-poppins font-[700] text-[14px] leading-[21px] ${isScrolled ? 'text-[#4b2e2b]' : 'text-[#4b2e2b]'}`} block>Daftar</span>
+                <span className="teks-daftar font-poppins font-[700] text-[14px] leading-[21px] text-[#4b2e2b]">Daftar</span>
               </Link>
             </>
           ) : (
@@ -374,7 +375,7 @@ const Navbar = () => {
                       <div id="panel-pengaturan" className="absolute right-0 top-full mt-2 w-44 rounded-xl bg-[#4b2e2b]/95 backdrop-blur-md border border-[#c69c6d]/30 shadow-2xl z-50 overflow-hidden font-poppins">
                         <button
                           onClick={onOpenChangePassword}
-                          className={`flex items-center gap-3 w-full px-4 py-3 ${warnaTeks} text-sm font-medium hover:bg-white/5 transition-colors text-left`}
+                          className="flex items-center gap-3 w-full px-4 py-3 text-[#f3ede6] text-sm font-medium hover:bg-white/10 transition-colors text-left"
                         >
                           <GearIcon className="w-4 h-4 text-[#c69c6d]" />
                           Ganti Password
@@ -397,7 +398,7 @@ const Navbar = () => {
                   to={userRole === 'Pelamar' ? '/profil' : (userRole === 'Admin_Perusahaan' ? '/admin' : '/super-admin')}
                   className="tombol-profil hidden md:flex flex-row items-center justify-center bg-[#c69c6d] rounded-[15px] px-4 h-[31px] hover:bg-opacity-90 transition-opacity shrink-0"
                 >
-                  <span className={`teks-profil font-poppins font-[700] text-[14px] leading-[21px] ${isScrolled ? 'text-[#4b2e2b]' : 'text-[#4b2e2b]'}`} block>
+                  <span className="teks-profil font-poppins font-[700] text-[14px] leading-[21px] text-[#4b2e2b]">
                     {userRole === 'Pelamar' ? 'Profile' : 'Dashboard'}
                   </span>
                 </Link>
@@ -412,7 +413,7 @@ const Navbar = () => {
     {/* Mobile compact floating top bar - visible on < 768px only */}
     <header
       aria-label="Navigasi atas mobile"
-      className="fixed top-3 left-4 right-4 z-40 md:hidden h-14 max-h-14 min-h-[56px] rounded-2xl bg-[#4B2E2B] px-4 shadow-lg flex items-center justify-between"
+      className="fixed top-3 left-4 right-4 z-[60] md:hidden h-14 max-h-14 min-h-[56px] rounded-2xl bg-[#4B2E2B] px-4 shadow-lg flex items-center justify-between"
     >
       {/* Kiri (selalu tampil): Logo Coffee Job rata tengah vertikal */}
       <Link to="/" className="flex items-center h-full shrink-0" aria-label="Beranda CAFE JOB">

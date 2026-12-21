@@ -6,6 +6,7 @@ import api from '../../layanan/api'; // [UPDATE LOGIC]
 import { useInteraksi } from '../../komponen/umum/PenyediaInteraksi';
 import { useNotifikasiRealtime } from '../../hooks/useNotifikasiRealtime';
 import { KeadaanGalat, KeadaanKosong } from '../../komponen/umum/StatusTampilan';
+import { formatTanggalWIB } from '../../layanan/formatTanggal';
 
 const StatusLamaran = () => {
     const navigate = useNavigate();
@@ -29,9 +30,7 @@ const StatusLamaran = () => {
                     posisi: item.posisi || 'Posisi Tidak Diketahui',
                     nama_perusahaan: item.nama_kafe || 'Kafe Tidak Diketahui',
                     logo_perusahaan: item.logo_kafe,
-                    tanggal_lamar: item.dibuat_pada
-                        ? new Date(item.dibuat_pada).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-                        : 'Tanggal tidak tersedia',
+                    tanggal_lamar: formatTanggalWIB(item.dikirim_pada || item.dibuat_pada),
                     status: item.status || 'Diproses'
                 }));
                 setDataLamaran(mappedData);

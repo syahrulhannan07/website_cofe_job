@@ -65,6 +65,7 @@ class Lamaran extends Model
                     'status_lama' => $lamaran->getOriginal('status'),
                     'status_baru' => $lamaran->status,
                     'keterangan' => self::getKeteranganStatus($lamaran->status),
+                    'dibuat_pada' => now(),
                 ]);
             }
         });

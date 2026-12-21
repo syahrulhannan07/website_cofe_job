@@ -243,17 +243,23 @@ class LamaranController extends Controller
             ])->toArray(),
         ];
 
+        $waktuKirim = now();
+
         $lamaran->update([
             'status' => 'Diproses',
             'snapshot_profil' => $snapshot,
         ]);
 
-
-        \App\Models\LogStatusLamaran::firstOrCreate([
-            'id_lamaran' => $lamaran->id_lamaran,
-            'status_baru' => 'Diproses',
-            'keterangan' => 'Lamaran berhasil dikirim.',
-        ]);
+        \App\Models\LogStatusLamaran::firstOrCreate(
+            [
+                'id_lamaran' => $lamaran->id_lamaran,
+                'status_baru' => 'Diproses',
+                'keterangan' => 'Lamaran berhasil dikirim.',
+            ],
+            [
+                'dibuat_pada' => $waktuKirim,
+            ]
+        );
 
         DB::afterCommit(fn () => event(new \App\Events\LamaranSubmitted(
             $lamaran->load(['lowongan.perusahaan.pengguna', 'profil.pengguna'])

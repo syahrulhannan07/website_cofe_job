@@ -80,6 +80,7 @@ class WawancaraController extends Controller
                 'status_lama' => 'Wawancara',
                 'status_baru' => 'Wawancara',
                 'keterangan' => 'Jadwal wawancara telah dibuat.',
+                'dibuat_pada' => now(),
             ]);
 
             return $this->successResponse(new WawancaraResource($wawancara), 'Jadwal wawancara berhasil dibuat', 201);
