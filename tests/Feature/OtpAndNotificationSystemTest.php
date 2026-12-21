@@ -149,6 +149,7 @@ class OtpAndNotificationSystemTest extends TestCase
             'nama' => 'Owner Kafe',
         ])->assertOk()
             ->assertJsonPath('status', 'success')
+            ->assertJsonPath('message', "Kode verifikasi telah dikirim ke alamat email Anda.\n\nSilakan periksa kotak masuk atau folder spam. Kode berlaku selama 10 menit.\n\nJangan bagikan kode verifikasi kepada siapa pun.")
             ->assertJsonPath('data.email', 'kafebaru@example.com')
             ->assertJsonPath('data.email_status', 'queued');
 
@@ -199,6 +200,7 @@ class OtpAndNotificationSystemTest extends TestCase
             'nama' => 'Pemilik Kafe',
         ])->assertStatus(503)
             ->assertJsonPath('status', 'error')
+            ->assertJsonPath('message', 'Maaf, terjadi kendala saat mengirim kode verifikasi ke email Anda. Silakan coba kembali beberapa saat lagi.')
             ->assertJsonPath('data.email_status', 'failed');
 
         Bus::assertNothingDispatched(SendOtpEmailJob::class);
@@ -215,6 +217,7 @@ class OtpAndNotificationSystemTest extends TestCase
             'nama' => 'Budi',
         ])->assertStatus(202)
             ->assertJsonPath('status', 'success')
+            ->assertJsonPath('message', 'Maaf, terjadi kendala saat mengirim kode verifikasi ke email Anda. Silakan coba kembali beberapa saat lagi.')
             ->assertJsonPath('data.email_status', 'deferred');
 
         Bus::assertDispatched(SendOtpEmailJob::class);
@@ -342,12 +345,31 @@ class OtpAndNotificationSystemTest extends TestCase
         Mail::assertSentCount(4);
 
         // OTP (prioritas critical) masih dapat menggunakan slot ke-5!
-        (new SendOtpEmailJob('otp@example.com', 'User OTP', '123456', 'pelamar', 10))->handle();
+        $expiresAt = now()->addMinutes(10);
+        Cache::put('otp_registrasi:pelamar:' . sha1('otp@example.com'), [
+            'hash' => Hash::make('123456'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'expires_at' => $expiresAt->timestamp,
+            'email' => 'otp@example.com',
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], $expiresAt);
+        (new SendOtpEmailJob('otp@example.com', 'User OTP', '123456', 'pelamar', 10, $expiresAt->timestamp))->handle();
         $this->assertSame(5, $rl->getUsageSnapshot()['minute_count']);
         Mail::assertSentCount(5);
 
         // OTP ke-6 barulah ditunda dan counter tetap 5
-        (new SendOtpEmailJob('otp2@example.com', 'User OTP 2', '234567', 'pelamar', 10))->handle();
+        Cache::put('otp_registrasi:pelamar:' . sha1('otp2@example.com'), [
+            'hash' => Hash::make('234567'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'expires_at' => $expiresAt->timestamp,
+            'email' => 'otp2@example.com',
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], $expiresAt);
+        (new SendOtpEmailJob('otp2@example.com', 'User OTP 2', '234567', 'pelamar', 10, $expiresAt->timestamp))->handle();
         $this->assertSame(5, $rl->getUsageSnapshot()['minute_count']);
         Mail::assertSentCount(5);
     }
@@ -649,5 +671,240 @@ class OtpAndNotificationSystemTest extends TestCase
                 : null;
             $this->assertNull($defaultConnection, "{$jobClass} tidak boleh menghardcode koneksi.");
         }
+    }
+
+    public function test_otp_tidak_dikirim_jika_kedaluwarsa_atau_data_cache_hilang(): void
+    {
+        Mail::fake();
+
+        $email = 'expired@example.test';
+        $cacheKey = 'otp_registrasi:pelamar:' . sha1($email);
+
+        // 1. Data OTP tidak ada di cache -> berhenti tanpa kirim email
+        (new SendOtpEmailJob($email, 'Expired User', '111222', 'pelamar', 10))->handle();
+        Mail::assertNothingSent();
+
+        // 2. Data OTP ada tetapi expires_at sudah lewat -> berhenti & hapus dari cache
+        $expiredAt = now()->subSecond()->timestamp;
+        Cache::put($cacheKey, [
+            'hash' => Hash::make('333444'),
+            'attempts' => 0,
+            'sent_at' => now()->subMinutes(11)->timestamp,
+            'expires_at' => $expiredAt,
+            'email' => $email,
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], now()->addMinutes(5));
+
+        (new SendOtpEmailJob($email, 'Expired User', '333444', 'pelamar', 10, $expiredAt))->handle();
+        Mail::assertNothingSent();
+        $this->assertNull(Cache::get($cacheKey));
+    }
+
+    public function test_otp_lama_tidak_dikirim_setelah_otp_baru_dibuat(): void
+    {
+        Mail::fake();
+
+        $email = 'replaced@example.test';
+        $cacheKey = 'otp_registrasi:pelamar:' . sha1($email);
+        $expiresAt = now()->addMinutes(10);
+
+        // Cache menyimpan OTP baru (999888)
+        Cache::put($cacheKey, [
+            'hash' => Hash::make('999888'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'expires_at' => $expiresAt->timestamp,
+            'email' => $email,
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], $expiresAt);
+
+        // Job lama (123456) dijalankan -> harus berhenti tanpa mengirim dan tanpa mengubah status OTP baru
+        (new SendOtpEmailJob($email, 'User', '123456', 'pelamar', 10, $expiresAt->timestamp))->handle();
+        Mail::assertNothingSent();
+        $this->assertSame('queued', Cache::get($cacheKey)['status']);
+
+        // Job baru (999888) dijalankan -> berhasil terkirim dan status menjadi sent
+        (new SendOtpEmailJob($email, 'User', '999888', 'pelamar', 10, $expiresAt->timestamp))->handle();
+        Mail::assertSentCount(1);
+        $this->assertSame('sent', Cache::get($cacheKey)['status']);
+    }
+
+    public function test_status_otp_tidak_menjadi_sent_saat_gagal_atau_result_failed(): void
+    {
+        $email = 'failstatus@example.test';
+        $cacheKey = 'otp_registrasi:pelamar:' . sha1($email);
+        $expiresAt = now()->addMinutes(10);
+
+        Cache::put($cacheKey, [
+            'hash' => Hash::make('555666'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'expires_at' => $expiresAt->timestamp,
+            'email' => $email,
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], $expiresAt);
+
+        // Simulasi EmailSender mengembalikan RESULT_FAILED tanpa exception
+        $mockSender = $this->mock(EmailSender::class);
+        $mockSender->shouldReceive('send')
+            ->once()
+            ->andReturn(['result' => EmailSender::RESULT_FAILED, 'reason' => 'unexpected_error']);
+
+        (new SendOtpEmailJob($email, 'User', '555666', 'pelamar', 10, $expiresAt->timestamp))->handle();
+        $this->assertSame('failed', Cache::get($cacheKey)['status']);
+
+        // Reset status ke queued lalu simulasikan exception SMTP non-550
+        $data = Cache::get($cacheKey);
+        $data['status'] = 'queued';
+        Cache::put($cacheKey, $data, $expiresAt);
+
+        $mockSender->shouldReceive('send')
+            ->once()
+            ->andThrow(new TransportException('535 5.7.8 Username and Password not accepted'));
+
+        $threw = false;
+        try {
+            (new SendOtpEmailJob($email, 'User', '555666', 'pelamar', 10, $expiresAt->timestamp))->handle();
+        } catch (TransportException $e) {
+            $threw = true;
+        }
+
+        $this->assertTrue($threw);
+        $this->assertNotSame('sent', Cache::get($cacheKey)['status']);
+    }
+
+    public function test_smtp_error_selain_550_tidak_mengaktifkan_circuit_breaker_dan_dicatat_dengan_kode_smtp(): void
+    {
+        Log::spy();
+        $cb = app(EmailCircuitBreaker::class);
+
+        Mail::shouldReceive('to')
+            ->once()
+            ->andThrow(new TransportException('535 5.7.8 Username and Password not accepted'));
+
+        $this->expectException(TransportException::class);
+
+        try {
+            app(EmailSender::class)->send(
+                'secretuser@example.test',
+                new \App\Mail\OtpRegistrasiMail('User', '777888', 10),
+                EmailSender::PRIORITY_CRITICAL,
+                'otp'
+            );
+        } finally {
+            $this->assertFalse($cb->isPaused());
+            Log::shouldHaveReceived('error')->withArgs(function (string $message, array $context) {
+                return str_contains($message, 'pengiriman SMTP gagal')
+                    && ($context['smtp_code'] ?? null) === '535 5.7.8'
+                    && ($context['email_type'] ?? null) === 'otp'
+                    && ($context['email'] ?? null) === 'se*****@example.test'
+                    && !str_contains(json_encode($context), '777888')
+                    && !str_contains(json_encode($context), 'secretuser@example.test');
+            })->once();
+        }
+    }
+
+    public function test_circuit_breaker_command_status_dan_unlock_manual_serta_job_diproses_kembali(): void
+    {
+        Mail::fake();
+        $cb = app(EmailCircuitBreaker::class);
+        $cb->pause('550_5_4_5');
+
+        $status = $cb->getStatus();
+        $this->assertTrue($status['active']);
+        $this->assertSame('paused', $status['status']);
+        $this->assertSame('550_5_4_5', $status['reason']);
+        $this->assertNotNull($status['paused_at']);
+        $this->assertSame('manual', $status['unlock_mechanism']);
+
+        // Periksa diagnostik tanpa membuka jeda
+        $this->artisan('email:circuit-breaker:unlock --status')
+            ->expectsOutputToContain('Status aktif: YA (JEDA)')
+            ->expectsOutputToContain('Alasan jeda: 550_5_4_5')
+            ->expectsOutputToContain('manual')
+            ->assertExitCode(0);
+        $this->assertTrue($cb->isPaused());
+
+        // Siapkan OTP yang tertunda saat circuit breaker aktif
+        $email = 'resume@example.test';
+        $cacheKey = 'otp_registrasi:pelamar:' . sha1($email);
+        $expiresAt = now()->addMinutes(10);
+        Cache::put($cacheKey, [
+            'hash' => Hash::make('444555'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'expires_at' => $expiresAt->timestamp,
+            'email' => $email,
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], $expiresAt);
+
+        $job = new SendOtpEmailJob($email, 'Resume User', '444555', 'pelamar', 10, $expiresAt->timestamp);
+        $job->handle();
+        Mail::assertNothingSent();
+        $this->assertSame('deferred', Cache::get($cacheKey)['status']);
+
+        // Buka jeda secara manual melalui command Artisan
+        $this->artisan('email:circuit-breaker:unlock')
+            ->expectsConfirmation('Yakin ingin membuka jeda pengiriman email?', 'yes')
+            ->assertExitCode(0);
+        $this->assertFalse($cb->isPaused());
+
+        // Job yang sama kini diproses kembali dan terkirim tepat satu kali
+        $job->handle();
+        Mail::assertSentCount(1);
+        $this->assertSame('sent', Cache::get($cacheKey)['status']);
+    }
+
+    public function test_retry_until_ketiga_job_tetap_sesuai_waktu_asli_saat_waktu_maju(): void
+    {
+        $otpExpiresAt = now()->addMinutes(10)->timestamp;
+        $resetExpiresAt = now()->addMinutes(60)->timestamp;
+        $notifRetryUntil = now()->addHours(24)->timestamp;
+
+        $otpJob = new SendOtpEmailJob('a@example.test', 'A', '123456', 'pelamar', 10, $otpExpiresAt);
+        $resetJob = new SendResetPasswordEmailJob('b@example.test', 'tok', 'https://example.test/r', $resetExpiresAt);
+        $notifJob = new SendNotificationEmailJob(new DummyNotifiable('c@example.test', 'C'), new DummyNotification(), $notifRetryUntil);
+
+        $this->travel(5)->minutes();
+
+        $this->assertSame($otpExpiresAt, $otpJob->retryUntil()->getTimestamp());
+        $this->assertSame($resetExpiresAt, $resetJob->retryUntil()->getTimestamp());
+        $this->assertSame($notifRetryUntil, $notifJob->retryUntil()->getTimestamp());
+    }
+
+    public function test_otp_registration_controller_menyimpan_expires_at_dan_menolak_otp_kedaluwarsa(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+
+        $this->postJson('/api/v1/auth/kirim-otp-registrasi', [
+            'email' => 'expirycheck@example.test',
+            'tipe' => 'pelamar',
+            'nama' => 'Expiry Check',
+        ])->assertOk();
+
+        $cacheKey = 'otp_registrasi:pelamar:' . sha1('expirycheck@example.test');
+        $cached = Cache::get($cacheKey);
+        $this->assertIsArray($cached);
+        $this->assertArrayHasKey('expires_at', $cached);
+
+        \Illuminate\Support\Facades\Queue::assertPushedOn('emails-critical', SendOtpEmailJob::class, function (SendOtpEmailJob $job) use ($cached) {
+            return $job->expiresAt === (int) $cached['expires_at'];
+        });
+
+        // Paksa expires_at sudah lewat lalu verifikasi -> harus ditolak sebagai kedaluwarsa
+        $cached['expires_at'] = now()->subSecond()->timestamp;
+        Cache::put($cacheKey, $cached, now()->addMinutes(5));
+
+        $result = \App\Http\Controllers\Api\V1\Auth\RegistrationOtpController::verifikasiKode(
+            'pelamar',
+            'expirycheck@example.test',
+            '123456'
+        );
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('kedaluwarsa', strtolower($result['message']));
     }
 }

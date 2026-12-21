@@ -8,6 +8,39 @@ import MapLokasi from '../../komponen/umum/MapLokasi';
 import api from '../../layanan/api';
 import { PUSAT_INDRAMAYU, isWithinIndramayuSearchArea, parseLocationCoordinates } from '../../layanan/lokasiIndramayu';
 
+const NOTIFIKASI_OTP_SUKSES = {
+    judul: 'Kode verifikasi telah dikirim',
+    paragraf: [
+        'Kode verifikasi telah dikirim ke alamat email Anda.',
+        'Silakan periksa kotak masuk atau folder spam. Kode berlaku selama 10 menit.',
+        'Jangan bagikan kode verifikasi kepada siapa pun.',
+    ],
+};
+
+const NOTIFIKASI_OTP_GAGAL = {
+    judul: 'Kode verifikasi belum dapat dikirim',
+    paragraf: [
+        'Maaf, terjadi kendala saat mengirim kode verifikasi ke email Anda. Silakan coba kembali beberapa saat lagi.',
+    ],
+};
+
+const renderIsiPesan = (pesan, kelasTeks = 'text-sm') => {
+    if (typeof pesan === 'string') {
+        return <p className={kelasTeks}>{pesan}</p>;
+    }
+
+    return (
+        <div className={kelasTeks}>
+            <p className="font-bold mb-2">{pesan.judul}</p>
+            <div className="space-y-2 leading-relaxed">
+                {pesan.paragraf.map((teks, indeks) => (
+                    <p key={indeks}>{teks}</p>
+                ))}
+            </div>
+        </div>
+    );
+};
+
 const Daftar = () => {
     const location = useLocation();
     const [peran, setPeran] = useState(location.state?.activeTab || 'Pelamar');
@@ -243,12 +276,16 @@ const Daftar = () => {
             const tipe = peran === 'Admin_Perusahaan' ? 'perusahaan' : 'pelamar';
             const nama = peran === 'Admin_Perusahaan' ? (namaPengelola || namaCafe) : namaLengkap;
             const res = await layananAutentikasi.kirimOtpRegistrasi({ email: surel, tipe, nama });
+            const sisa = res?.data?.kirim_ulang_detik ?? 60;
+            setCooldownOtp(Number(sisa));
+            if (res?.data?.email_status === 'deferred') {
+                setPesanGalat(NOTIFIKASI_OTP_GAGAL);
+                return;
+            }
             setLangkahOtp(true);
             setKodeOtp('');
             if (bukaModal) setModalOtpTerbuka(true);
-            const sisa = res?.data?.kirim_ulang_detik ?? 60;
-            setCooldownOtp(Number(sisa));
-            setPesanSukses(res?.message || 'Kode OTP telah dikirim ke email Anda. Cek inbox/spam.');
+            setPesanSukses(NOTIFIKASI_OTP_SUKSES);
         } catch (error) {
             console.error('OTP send error:', error);
             if (error.response?.status === 422 && error.response?.data?.errors) {
@@ -257,8 +294,10 @@ const Daftar = () => {
                 setPesanGalat(`Validasi gagal: ${errorMessages}`);
             } else if (error.response?.status === 409) {
                 setPesanGalat(error.response?.data?.message || 'Email sudah digunakan.');
+            } else if (error.response?.status === 429) {
+                setPesanGalat(error.response?.data?.message || NOTIFIKASI_OTP_GAGAL);
             } else {
-                setPesanGalat(error.response?.data?.message || 'Gagal mengirim kode OTP. Silakan coba lagi.');
+                setPesanGalat(NOTIFIKASI_OTP_GAGAL);
             }
         } finally {
             setSedangMengirimOtp(false);
@@ -407,14 +446,14 @@ const Daftar = () => {
                             </div>
 
                             {pesanGalat && (
-                                <div className="area-galat bg-red-50 border-l-4 border-red-500 p-4 mb-5 rounded-lg">
-                                    <p className="teks-galat text-red-700 text-sm">{pesanGalat}</p>
+                                <div className="area-galat bg-red-50 border-l-4 border-red-500 p-4 mb-5 rounded-lg" role="alert">
+                                    {renderIsiPesan(pesanGalat, 'teks-galat text-red-700 text-sm')}
                                 </div>
                             )}
 
                             {pesanSukses && (
-                                <div className="area-sukses bg-green-50 border-l-4 border-green-500 p-4 mb-5 rounded-lg">
-                                    <p className="teks-sukses text-green-700 text-sm">{pesanSukses}</p>
+                                <div className="area-sukses bg-green-50 border-l-4 border-green-500 p-4 mb-5 rounded-lg" role="status">
+                                    {renderIsiPesan(pesanSukses, 'teks-sukses text-green-700 text-sm')}
                                 </div>
                             )}
 
@@ -791,8 +830,16 @@ const Daftar = () => {
                                 className="w-full px-4 py-3 h-[48px] rounded-[10px] border border-[#4B2E2B] focus:outline-none focus:ring-2 focus:ring-[#C69C6D]/50 text-[#4B2E2B] tracking-[0.3em] text-center text-lg"
                             />
                             <p className="mt-2 text-xs text-[#6E625A]">Cek inbox/spam email Anda. Kode berlaku 10 menit.</p>
-                            {pesanGalat && <p className="mt-3 text-sm text-red-600">{pesanGalat}</p>}
-                            {pesanSukses && <p className="mt-3 text-sm text-green-700">{pesanSukses}</p>}
+                            {pesanGalat && (
+                                <div className="mt-3 rounded-lg border-l-4 border-red-500 bg-red-50 p-3" role="alert">
+                                    {renderIsiPesan(pesanGalat, 'text-sm text-red-700')}
+                                </div>
+                            )}
+                            {pesanSukses && (
+                                <div className="mt-3 rounded-lg border-l-4 border-green-500 bg-green-50 p-3" role="status">
+                                    {renderIsiPesan(pesanSukses, 'text-sm text-green-700')}
+                                </div>
+                            )}
                         </div>
 
                         <div className="mt-5 flex items-center justify-between gap-3">

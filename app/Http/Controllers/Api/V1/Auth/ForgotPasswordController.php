@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Auth;
 use App\Http\Controllers\Controller;
 use App\Jobs\SendResetPasswordEmailJob;
 use App\Models\Pengguna;
+use App\Services\EmailSender;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -83,24 +84,31 @@ class ForgotPasswordController extends Controller
                 $tokenStored = true;
             } catch (\Throwable $e) {
                 Log::error('Reset password token storage failed', [
-                    'email' => $email,
-                    'exception' => $e->getMessage(),
+                    'email' => EmailSender::maskEmail($email),
+                    'email_type' => 'reset_password',
+                    'status' => 'failed',
+                    'reason' => 'token_storage_failed',
+                    'exception_class' => get_class($e),
                 ]);
             }
 
             if ($tokenStored) {
                 $resetLink = url('/atur-ulang-sandi?token=' . $token . '&email=' . urlencode($email));
+                $expiresAtTimestamp = now()->addMinutes(60)->timestamp;
 
                 try {
                     // Jangan hardcode koneksi 'redis' agar environment testing (QUEUE_CONNECTION=sync)
                     // tidak membocorkan job ke Redis lokal. Pada lokal/Docker/production
                     // (QUEUE_CONNECTION=redis), Laravel otomatis meresolusi koneksi Redis.
-                    SendResetPasswordEmailJob::dispatch($email, $token, $resetLink)
+                    SendResetPasswordEmailJob::dispatch($email, $token, $resetLink, $expiresAtTimestamp)
                         ->onQueue('emails-critical');
                 } catch (\Throwable $e) {
                     Log::error('SendResetPasswordEmailJob dispatch failed', [
-                        'email' => $email,
-                        'exception' => $e->getMessage(),
+                        'email' => EmailSender::maskEmail($email),
+                        'email_type' => 'reset_password',
+                        'status' => 'dispatch_failed',
+                        'reason' => 'queue_dispatch_error',
+                        'exception_class' => get_class($e),
                     ]);
                 }
             }

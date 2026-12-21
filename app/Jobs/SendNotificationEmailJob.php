@@ -12,6 +12,7 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
@@ -25,20 +26,21 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
 
     public $notifiable;
     public $notification;
+    public ?int $retryUntilTimestamp = null;
 
-    public function __construct($notifiable, Notification $notification)
+    public function __construct($notifiable, Notification $notification, ?int $retryUntilTimestamp = null)
     {
         $this->notifiable = $notifiable;
         $this->notification = $notification;
+        $this->retryUntilTimestamp = $retryUntilTimestamp ?? now()->addHours(24)->timestamp;
     }
 
     /**
-     * Izinkan penundaan akibat circuit breaker/rate limiter hingga 24 jam
-     * tanpa menghabiskan kuota 3 exception untuk error SMTP nyata.
+     * Gunakan batas waktu retry asli (tidak diperpanjang setiap kali retry).
      */
     public function retryUntil(): \DateTimeInterface
     {
-        return now()->addHours(24);
+        return Carbon::createFromTimestamp($this->retryUntilTimestamp ?? now()->addHours(24)->timestamp);
     }
 
     public function handle(): void
@@ -52,7 +54,23 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
 
         if (empty($email) || !is_string($email)) {
             Log::warning('Notifikasi email dilewati karena alamat email tidak tersedia', [
+                'email_type' => 'notification',
                 'notification' => get_class($this->notification),
+                'status' => 'skipped',
+                'reason' => 'recipient_email_missing',
+            ]);
+            return;
+        }
+
+        $maskedEmail = EmailSender::maskEmail($email);
+
+        if ($this->retryUntilTimestamp !== null && now()->timestamp >= $this->retryUntilTimestamp) {
+            Log::warning('Notifikasi email dihentikan karena melewati batas retry', [
+                'email' => $maskedEmail,
+                'email_type' => 'notification',
+                'notification' => get_class($this->notification),
+                'status' => 'failed',
+                'reason' => 'retry_window_expired',
             ]);
             return;
         }
@@ -60,13 +78,24 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
         // 1. Cek circuit breaker — jika paused, release tanpa menambah counter rate limiter
         if ($circuitBreaker->isPaused()) {
             $reason = $circuitBreaker->getReason() ?? 'tidak diketahui';
+            $retryAfter = $this->retryUntilTimestamp !== null
+                ? max(0, min(60, $this->retryUntilTimestamp - now()->timestamp))
+                : 60;
+
+            if ($retryAfter <= 0) {
+                return;
+            }
+
             Log::warning('Notifikasi email ditunda karena circuit breaker aktif', [
-                'email' => $email,
-                'reason' => $reason,
+                'email' => $maskedEmail,
+                'email_type' => 'notification',
                 'notification' => get_class($this->notification),
+                'status' => 'deferred',
+                'reason' => $reason,
+                'retry_after' => $retryAfter,
             ]);
 
-            $this->release(60);
+            $this->release($retryAfter);
             return;
         }
 
@@ -85,10 +114,17 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
             $name,
             $mailMessage,
             EmailSender::PRIORITY_NORMAL,
+            'notification',
         );
 
-        if ($result['result'] === EmailSender::RESULT_DEFERRED) {
-            $this->release($result['retry_after'] ?? 60);
+        if (($result['result'] ?? null) === EmailSender::RESULT_DEFERRED) {
+            $retryAfter = (int) ($result['retry_after'] ?? 60);
+            if ($this->retryUntilTimestamp !== null) {
+                $retryAfter = max(0, min($retryAfter, $this->retryUntilTimestamp - now()->timestamp));
+            }
+            if ($retryAfter > 0) {
+                $this->release($retryAfter);
+            }
             return;
         }
     }
@@ -96,9 +132,12 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
     public function failed(\Throwable $e): void
     {
         Log::error('SendNotificationEmailJob gagal setelah semua retry', [
+            'email_type' => 'notification',
             'notification' => get_class($this->notification),
+            'status' => 'failed',
+            'reason' => 'job_failed_permanently',
             'exception_class' => get_class($e),
-            'exception' => $e->getMessage(),
+            'smtp_code' => app(EmailCircuitBreaker::class)->extractSmtpCode($e),
         ]);
     }
 }

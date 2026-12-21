@@ -258,7 +258,19 @@ class Fase3EmailReliabilityTest extends TestCase
         $cb = app(EmailCircuitBreaker::class);
         $this->assertFalse($cb->isPaused());
 
-        $job = new SendOtpEmailJob('test@example.com', 'Test User', '123456', 'pelamar', 10);
+        $cacheKey = 'otp_registrasi:pelamar:' . sha1('test@example.com');
+        $expiresAt = now()->addMinutes(10);
+        Cache::put($cacheKey, [
+            'hash' => \Illuminate\Support\Facades\Hash::make('123456'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'expires_at' => $expiresAt->timestamp,
+            'email' => 'test@example.com',
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], $expiresAt);
+
+        $job = new SendOtpEmailJob('test@example.com', 'Test User', '123456', 'pelamar', 10, $expiresAt->timestamp);
         $job->handle();
 
         Mail::assertSent(function (\Illuminate\Mail\Mailable $mail) {
@@ -276,8 +288,20 @@ class Fase3EmailReliabilityTest extends TestCase
         $cb->unlock();
         $this->assertFalse($cb->isPaused());
 
+        $cacheKey = 'otp_registrasi:pelamar:' . sha1('test@example.com');
+        $expiresAt = now()->addMinutes(10);
+        Cache::put($cacheKey, [
+            'hash' => \Illuminate\Support\Facades\Hash::make('123456'),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'expires_at' => $expiresAt->timestamp,
+            'email' => 'test@example.com',
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], $expiresAt);
+
         // Email sekarang harus bisa terkirim
-        $job = new SendOtpEmailJob('test@example.com', 'Test User', '123456', 'pelamar', 10);
+        $job = new SendOtpEmailJob('test@example.com', 'Test User', '123456', 'pelamar', 10, $expiresAt->timestamp);
         $job->handle();
 
         Mail::assertSent(function (\Illuminate\Mail\Mailable $mail) {

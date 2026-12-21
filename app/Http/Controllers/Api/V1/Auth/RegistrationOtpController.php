@@ -64,14 +64,17 @@ class RegistrationOtpController extends Controller
         $smtpCheck = app(EmailSender::class)->checkSmtpConfiguration();
         if (!$smtpCheck['ok']) {
             Log::error('OTP request rejected: SMTP configuration incomplete', [
-                'email' => $email,
+                'email' => EmailSender::maskEmail($email),
+                'email_type' => 'otp',
                 'tipe' => $tipe,
+                'status' => 'failed',
+                'reason' => 'smtp_config_incomplete',
                 'missing' => $smtpCheck['missing'],
             ]);
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Layanan pengiriman email OTP belum terkonfigurasi dengan lengkap. Silakan hubungi administrator.',
+                'message' => 'Maaf, terjadi kendala saat mengirim kode verifikasi ke email Anda. Silakan coba kembali beberapa saat lagi.',
                 'data' => [
                     'email' => $email,
                     'email_status' => 'failed',
@@ -133,6 +136,9 @@ class RegistrationOtpController extends Controller
 
         try {
             $kodeOtp = (string) random_int(100000, 999999);
+            $now = now();
+            $expiresAt = $now->copy()->addMinutes(self::TTL_MINUTES);
+            $expiresAtTimestamp = $expiresAt->timestamp;
 
             $circuitBreaker = app(EmailCircuitBreaker::class);
             $isCircuitBreakerPaused = $circuitBreaker->isPaused();
@@ -140,33 +146,37 @@ class RegistrationOtpController extends Controller
             Cache::put($cacheKey, [
                 'hash' => Hash::make($kodeOtp),
                 'attempts' => 0,
-                'sent_at' => now()->timestamp,
+                'sent_at' => $now->timestamp,
+                'expires_at' => $expiresAtTimestamp,
                 'email' => $email,
                 'tipe' => $tipe,
                 'status' => $isCircuitBreakerPaused ? 'deferred' : 'queued',
-            ], now()->addMinutes(self::TTL_MINUTES));
+            ], $expiresAt);
 
             try {
                 // Jangan hardcode koneksi 'redis' agar environment testing (QUEUE_CONNECTION=sync)
                 // tidak membocorkan job ke Redis lokal. Pada lokal/Docker/production
                 // (QUEUE_CONNECTION=redis), Laravel otomatis meresolusi koneksi Redis.
-                SendOtpEmailJob::dispatch($email, $nama, $kodeOtp, $tipe, self::TTL_MINUTES)
+                SendOtpEmailJob::dispatch($email, $nama, $kodeOtp, $tipe, self::TTL_MINUTES, $expiresAtTimestamp)
                     ->onQueue('emails-critical');
             } catch (\Throwable $e) {
                 $data = Cache::get($cacheKey);
                 if (is_array($data)) {
                     $data['status'] = 'dispatch_failed';
-                    Cache::put($cacheKey, $data, now()->addMinutes(self::TTL_MINUTES));
+                    Cache::put($cacheKey, $data, $expiresAt);
                 }
                 Cache::forget($lockKey);
                 Log::error('SendOtpEmailJob dispatch failed', [
-                    'email' => $email,
+                    'email' => EmailSender::maskEmail($email),
+                    'email_type' => 'otp',
                     'tipe' => $tipe,
-                    'exception' => $e->getMessage(),
+                    'status' => 'dispatch_failed',
+                    'reason' => 'queue_dispatch_error',
+                    'exception_class' => get_class($e),
                 ]);
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Gagal mengantrekan pengiriman OTP. Silakan coba lagi.',
+                    'message' => 'Maaf, terjadi kendala saat mengirim kode verifikasi ke email Anda. Silakan coba kembali beberapa saat lagi.',
                     'data' => [
                         'email' => $email,
                         'email_status' => 'failed',
@@ -179,7 +189,7 @@ class RegistrationOtpController extends Controller
             if ($isCircuitBreakerPaused) {
                 return response()->json([
                     'status' => 'success',
-                    'message' => 'Pengiriman email sedang ditunda sementara. Permintaan OTP telah dimasukkan ke antrean dan akan dikirim setelah layanan email aktif kembali.',
+                    'message' => 'Maaf, terjadi kendala saat mengirim kode verifikasi ke email Anda. Silakan coba kembali beberapa saat lagi.',
                     'data' => [
                         'email' => $email,
                         'email_status' => 'deferred',
@@ -191,7 +201,7 @@ class RegistrationOtpController extends Controller
 
             return response()->json([
                 'status' => 'success',
-                'message' => 'Kode OTP telah dimasukkan ke antrean pengiriman email. Silakan cek inbox atau folder spam Anda dalam beberapa saat.',
+                'message' => "Kode verifikasi telah dikirim ke alamat email Anda.\n\nSilakan periksa kotak masuk atau folder spam. Kode berlaku selama 10 menit.\n\nJangan bagikan kode verifikasi kepada siapa pun.",
                 'data' => [
                     'email' => $email,
                     'email_status' => 'queued',
@@ -203,13 +213,16 @@ class RegistrationOtpController extends Controller
         } catch (\Throwable $e) {
             Cache::forget($lockKey);
             Log::error('OTP processing failed', [
-                'email' => $email,
+                'email' => EmailSender::maskEmail($email),
+                'email_type' => 'otp',
                 'tipe' => $tipe,
-                'exception' => $e->getMessage(),
+                'status' => 'failed',
+                'reason' => 'otp_processing_error',
+                'exception_class' => get_class($e),
             ]);
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal memproses permintaan OTP. Silakan coba lagi.',
+                'message' => 'Maaf, terjadi kendala saat mengirim kode verifikasi ke email Anda. Silakan coba kembali beberapa saat lagi.',
             ], 500);
         }
     }
@@ -224,6 +237,11 @@ class RegistrationOtpController extends Controller
             return ['ok' => false, 'message' => 'Kode OTP tidak ditemukan atau sudah kedaluwarsa. Silakan minta kode baru.'];
         }
 
+        if (isset($data['expires_at']) && now()->timestamp >= (int) $data['expires_at']) {
+            Cache::forget($cacheKey);
+            return ['ok' => false, 'message' => 'Kode OTP sudah kedaluwarsa. Silakan minta kode baru.'];
+        }
+
         $attempts = (int) ($data['attempts'] ?? 0);
         if ($attempts >= self::MAX_ATTEMPTS) {
             Cache::forget($cacheKey);
@@ -232,7 +250,14 @@ class RegistrationOtpController extends Controller
 
         if (!Hash::check($kodeOtp, $data['hash'])) {
             $data['attempts'] = $attempts + 1;
-            Cache::put($cacheKey, $data, now()->addMinutes(self::TTL_MINUTES));
+            $expiresAt = isset($data['expires_at'])
+                ? \Illuminate\Support\Carbon::createFromTimestamp((int) $data['expires_at'])
+                : now()->addMinutes(self::TTL_MINUTES);
+            if ($expiresAt->isFuture()) {
+                Cache::put($cacheKey, $data, $expiresAt);
+            } else {
+                Cache::forget($cacheKey);
+            }
             return ['ok' => false, 'message' => 'Kode OTP salah.'];
         }
 

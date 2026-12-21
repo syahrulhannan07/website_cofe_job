@@ -25,17 +25,27 @@ class EmailCircuitBreaker
 
     /**
      * Aktifkan jeda global karena batas harian Gmail terlampaui.
-     * Status bertahan sampai administrator membuka secara manual.
+     * Status bertahan tanpa TTL otomatis sampai administrator membuka secara manual
+     * agar status tidak hilang saat aplikasi restart.
      */
     public function pause(string $reason = self::ERROR_DAILY_LIMIT): void
     {
-        Cache::put(self::KEY_GLOBAL, 'paused');
-        Cache::put(self::KEY_REASON, $reason);
-        Cache::put(self::KEY_PAUSED_AT, now()->toIso8601String());
+        $alreadyPaused = $this->isPaused();
+        $pausedAt = $alreadyPaused ? ($this->getPausedAt() ?? now()->toIso8601String()) : now()->toIso8601String();
+
+        Cache::forever(self::KEY_GLOBAL, 'paused');
+        Cache::forever(self::KEY_REASON, $reason);
+        if (!$alreadyPaused || !$this->getPausedAt()) {
+            Cache::forever(self::KEY_PAUSED_AT, $pausedAt);
+        }
 
         Log::warning('Email circuit breaker diaktifkan', [
+            'status' => 'paused',
             'reason' => $reason,
-            'paused_at' => now()->toIso8601String(),
+            'paused_at' => $pausedAt,
+            'unlock_mechanism' => 'manual',
+            'unlock_command' => 'php artisan email:circuit-breaker:unlock',
+            'already_paused' => $alreadyPaused,
         ]);
     }
 
@@ -44,11 +54,68 @@ class EmailCircuitBreaker
      */
     public function unlock(): void
     {
+        $previousReason = $this->getReason();
+        $previousPausedAt = $this->getPausedAt();
+
         Cache::forget(self::KEY_GLOBAL);
         Cache::forget(self::KEY_REASON);
         Cache::forget(self::KEY_PAUSED_AT);
 
-        Log::info('Email circuit breaker dibuka oleh administrator');
+        Log::info('Email circuit breaker dibuka oleh administrator', [
+            'status' => 'normal',
+            'previous_reason' => $previousReason,
+            'previous_paused_at' => $previousPausedAt,
+        ]);
+    }
+
+    /**
+     * Ambil ringkasan diagnostik status circuit breaker.
+     *
+     * @return array{active: bool, status: string, reason: ?string, paused_at: ?string, unlock_mechanism: string, unlock_command: string}
+     */
+    public function getStatus(): array
+    {
+        $active = $this->isPaused();
+
+        return [
+            'active' => $active,
+            'status' => $active ? 'paused' : 'normal',
+            'reason' => $active ? $this->getReason() : null,
+            'paused_at' => $active ? $this->getPausedAt() : null,
+            'unlock_mechanism' => 'manual',
+            'unlock_command' => 'php artisan email:circuit-breaker:unlock',
+        ];
+    }
+
+    /**
+     * Ekstrak kode SMTP dari exception (mis. "550 5.4.5", "535 5.7.8", atau "421").
+     */
+    public function extractSmtpCode(\Throwable $e): ?string
+    {
+        $sources = [$e->getMessage()];
+        if ($e instanceof TransportException) {
+            $sources[] = $e->getDebug();
+        }
+
+        foreach ($sources as $text) {
+            if (!is_string($text) || $text === '') {
+                continue;
+            }
+            if (preg_match('/\b([45]\d{2})[\s-](\d\.\d\.\d)\b/', $text, $matches) === 1) {
+                return $matches[1] . ' ' . $matches[2];
+            }
+        }
+
+        foreach ($sources as $text) {
+            if (!is_string($text) || $text === '') {
+                continue;
+            }
+            if (preg_match('/\b([45]\d{2})\b/', $text, $matches) === 1) {
+                return $matches[1];
+            }
+        }
+
+        return null;
     }
 
     /**

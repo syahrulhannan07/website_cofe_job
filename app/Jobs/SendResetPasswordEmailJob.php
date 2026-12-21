@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class SendResetPasswordEmailJob implements ShouldQueue, ShouldBeEncrypted
@@ -24,36 +25,60 @@ class SendResetPasswordEmailJob implements ShouldQueue, ShouldBeEncrypted
     public string $email;
     public string $token;
     public string $resetLink;
+    public ?int $expiresAt = null;
 
-    public function __construct(string $email, string $token, string $resetLink)
+    public function __construct(string $email, string $token, string $resetLink, ?int $expiresAt = null)
     {
         $this->email = $email;
         $this->token = $token;
         $this->resetLink = $resetLink;
+        $this->expiresAt = $expiresAt ?? now()->addMinutes(60)->timestamp;
     }
 
     /**
-     * Izinkan penundaan akibat circuit breaker/rate limiter selama token masih berlaku (60 menit).
+     * Gunakan batas kedaluwarsa asli token reset password (tidak diperpanjang pada retry).
      */
     public function retryUntil(): \DateTimeInterface
     {
-        return now()->addMinutes(60);
+        return Carbon::createFromTimestamp($this->expiresAt ?? now()->addMinutes(60)->timestamp);
     }
 
     public function handle(): void
     {
         $emailSender = app(EmailSender::class);
         $circuitBreaker = app(EmailCircuitBreaker::class);
+        $maskedEmail = EmailSender::maskEmail($this->email);
 
-        // 1. Cek circuit breaker — jika paused, release untuk dicoba lagi
+        if ($this->expiresAt !== null && now()->timestamp >= $this->expiresAt) {
+            Log::warning('Reset password email dilewati karena link sudah kedaluwarsa', [
+                'email' => $maskedEmail,
+                'email_type' => 'reset_password',
+                'status' => 'failed',
+                'reason' => 'reset_link_expired',
+            ]);
+            return;
+        }
+
+        // 1. Cek circuit breaker — jika paused, release untuk dicoba lagi hingga expiresAt
         if ($circuitBreaker->isPaused()) {
             $reason = $circuitBreaker->getReason() ?? 'tidak diketahui';
+            $retryAfter = $this->expiresAt !== null
+                ? max(0, min(60, $this->expiresAt - now()->timestamp))
+                : 60;
+
+            if ($retryAfter <= 0) {
+                return;
+            }
+
             Log::warning('Reset password email ditunda karena circuit breaker aktif', [
-                'email' => $this->email,
+                'email' => $maskedEmail,
+                'email_type' => 'reset_password',
+                'status' => 'deferred',
                 'reason' => $reason,
+                'retry_after' => $retryAfter,
             ]);
 
-            $this->release(60);
+            $this->release($retryAfter);
             return;
         }
 
@@ -82,10 +107,17 @@ class SendResetPasswordEmailJob implements ShouldQueue, ShouldBeEncrypted
             'Reset Password Cofe Job',
             $html,
             EmailSender::PRIORITY_CRITICAL,
+            'reset_password',
         );
 
-        if ($result['result'] === EmailSender::RESULT_DEFERRED) {
-            $this->release($result['retry_after'] ?? 60);
+        if (($result['result'] ?? null) === EmailSender::RESULT_DEFERRED) {
+            $retryAfter = (int) ($result['retry_after'] ?? 60);
+            if ($this->expiresAt !== null) {
+                $retryAfter = max(0, min($retryAfter, $this->expiresAt - now()->timestamp));
+            }
+            if ($retryAfter > 0) {
+                $this->release($retryAfter);
+            }
             return;
         }
     }
@@ -93,9 +125,12 @@ class SendResetPasswordEmailJob implements ShouldQueue, ShouldBeEncrypted
     public function failed(\Throwable $e): void
     {
         Log::error('SendResetPasswordEmailJob gagal setelah semua retry', [
-            'email' => $this->email,
+            'email' => EmailSender::maskEmail($this->email),
+            'email_type' => 'reset_password',
+            'status' => 'failed',
+            'reason' => 'job_failed_permanently',
             'exception_class' => get_class($e),
-            'exception' => $e->getMessage(),
+            'smtp_code' => app(EmailCircuitBreaker::class)->extractSmtpCode($e),
         ]);
     }
 }
