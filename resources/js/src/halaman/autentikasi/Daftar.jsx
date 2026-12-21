@@ -9,18 +9,16 @@ import api from '../../layanan/api';
 import { PUSAT_INDRAMAYU, isWithinIndramayuSearchArea, parseLocationCoordinates } from '../../layanan/lokasiIndramayu';
 
 const NOTIFIKASI_OTP_SUKSES = {
-    judul: 'Kode verifikasi telah dikirim',
+    judul: 'Permintaan kode verifikasi diproses',
     paragraf: [
-        'Kode verifikasi telah dikirim ke alamat email Anda.',
-        'Silakan periksa kotak masuk atau folder spam. Kode berlaku selama 10 menit.',
-        'Jangan bagikan kode verifikasi kepada siapa pun.',
+        'Kode verifikasi sedang dikirim ke email Anda. Periksa kotak masuk atau folder spam.',
     ],
 };
 
 const NOTIFIKASI_OTP_GAGAL = {
-    judul: 'Kode verifikasi belum dapat dikirim',
+    judul: 'Kode verifikasi gagal dikirim',
     paragraf: [
-        'Maaf, terjadi kendala saat mengirim kode verifikasi ke email Anda. Silakan coba kembali beberapa saat lagi.',
+        'Terjadi kendala saat mengirim kode. Silakan coba kembali beberapa saat lagi.',
     ],
 };
 
@@ -295,7 +293,7 @@ const Daftar = () => {
             } else if (error.response?.status === 409) {
                 setPesanGalat(error.response?.data?.message || 'Email sudah digunakan.');
             } else if (error.response?.status === 429) {
-                setPesanGalat(error.response?.data?.message || NOTIFIKASI_OTP_GAGAL);
+                setPesanGalat('Permintaan terlalu sering. Tunggu sebentar, lalu coba lagi.');
             } else {
                 setPesanGalat(NOTIFIKASI_OTP_GAGAL);
             }
