@@ -63,7 +63,12 @@ class OtpAndNotificationSystemTest extends TestCase
     {
         parent::setUp();
         Cache::flush();
-        config(['mail.default' => 'array']);
+        config([
+            'mail.default' => 'array',
+            'mail.from.address' => 'noreply@example.test',
+            'mail.from.name' => 'CAFE Test',
+        ]);
+        Mail::purge('array');
     }
 
     private function createPelamar(array $overrides = []): array
@@ -386,6 +391,85 @@ class OtpAndNotificationSystemTest extends TestCase
 
         $sentMessages = Mail::mailer('array')->getSymfonyTransport()->messages();
         $this->assertCount(count($notifications), $sentMessages);
+
+        foreach ($sentMessages as $sentMessage) {
+            $from = $sentMessage->getOriginalMessage()->getFrom();
+            $this->assertNotEmpty($from);
+            $this->assertSame('noreply@example.test', $from[0]->getAddress());
+            $this->assertSame('CAFE Test', $from[0]->getName());
+        }
+    }
+
+    public function test_email_otp_dan_reset_password_dirender_dengan_from_global_tanpa_smtp(): void
+    {
+        config([
+            'mail.default' => 'array',
+            'mail.from.address' => 'noreply@example.test',
+            'mail.from.name' => 'CAFE Test',
+        ]);
+        Mail::purge('array');
+        Mail::mailer('array')->getSymfonyTransport()->flush();
+
+        $email = 'sender-check@example.test';
+        $kodeOtp = '246810';
+        $cacheKey = 'otp_registrasi:pelamar:' . sha1($email);
+        Cache::put($cacheKey, [
+            'hash' => Hash::make($kodeOtp),
+            'attempts' => 0,
+            'sent_at' => now()->timestamp,
+            'email' => $email,
+            'tipe' => 'pelamar',
+            'status' => 'queued',
+        ], now()->addMinutes(10));
+
+        (new SendOtpEmailJob($email, 'Pengguna Uji', $kodeOtp, 'pelamar', 10))->handle();
+        (new SendResetPasswordEmailJob($email, 'token-uji', 'https://example.test/atur-ulang-sandi?token=token-uji'))->handle();
+
+        $sentMessages = Mail::mailer('array')->getSymfonyTransport()->messages();
+        $this->assertCount(2, $sentMessages);
+
+        foreach ($sentMessages as $sentMessage) {
+            $from = $sentMessage->getOriginalMessage()->getFrom();
+            $this->assertNotEmpty($from);
+            $this->assertSame('noreply@example.test', $from[0]->getAddress());
+            $this->assertSame('CAFE Test', $from[0]->getName());
+        }
+    }
+
+    public function test_send_notification_memprioritaskan_from_khusus_dan_fallback_ke_global(): void
+    {
+        config([
+            'mail.default' => 'array',
+            'mail.from.address' => 'noreply@example.test',
+            'mail.from.name' => 'CAFE Test',
+        ]);
+        Mail::purge('array');
+        Mail::mailer('array')->getSymfonyTransport()->flush();
+
+        $emailSender = app(EmailSender::class);
+
+        $defaultMessage = (new MailMessage)
+            ->subject('Notifikasi Default From')
+            ->line('Pesan memakai alamat pengirim global.');
+
+        $customMessage = (new MailMessage)
+            ->from('custom-sender@example.test', 'Custom Sender')
+            ->subject('Notifikasi Custom From')
+            ->line('Pesan memakai alamat pengirim khusus.');
+
+        $this->assertSame('sent', $emailSender->sendNotification('penerima1@example.test', 'Penerima 1', $defaultMessage)['result']);
+        $this->assertSame('sent', $emailSender->sendNotification('penerima2@example.test', 'Penerima 2', $customMessage)['result']);
+
+        $sentMessages = array_values(Mail::mailer('array')->getSymfonyTransport()->messages()->all());
+        $this->assertCount(2, $sentMessages);
+
+        $defaultFrom = $sentMessages[0]->getOriginalMessage()->getFrom();
+        $this->assertSame('noreply@example.test', $defaultFrom[0]->getAddress());
+        $this->assertSame('CAFE Test', $defaultFrom[0]->getName());
+
+        $customFrom = $sentMessages[1]->getOriginalMessage()->getFrom();
+        $this->assertSame('custom-sender@example.test', $customFrom[0]->getAddress());
+        $this->assertSame('Custom Sender', $customFrom[0]->getName());
     }
 
     public function test_smtp_gagal_550_mengaktifkan_circuit_breaker_dan_rilis_slot(): void

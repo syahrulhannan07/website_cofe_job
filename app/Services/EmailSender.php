@@ -88,6 +88,10 @@ class EmailSender
             return $guard;
         }
 
+        if (!$this->hasExplicitFrom($mailable) && ($globalFrom = $this->resolveGlobalFrom()) !== null) {
+            $mailable->from($globalFrom->address, $globalFrom->name);
+        }
+
         try {
             Mail::to($email)->send($mailable);
 
@@ -114,8 +118,14 @@ class EmailSender
             return $guard;
         }
 
+        $globalFrom = $this->resolveGlobalFrom();
+
         try {
-            Mail::send([], [], function ($message) use ($email, $name, $subject, $html) {
+            Mail::send([], [], function ($message) use ($email, $name, $subject, $html, $globalFrom) {
+                if ($globalFrom !== null) {
+                    $message->from($globalFrom->address, $globalFrom->name);
+                }
+
                 $message->to($email, $name)->subject($subject)->html($html);
             });
 
@@ -146,14 +156,22 @@ class EmailSender
 
         try {
             $mailer = $mailMessage->mailer ?? null;
-            $mailable = new class($mailMessage) extends Mailable {
-                public function __construct(public MailMessage $mailMessage) {}
+            $globalFrom = $this->resolveGlobalFrom();
+            $mailable = new class($mailMessage, $globalFrom) extends Mailable {
+                public function __construct(
+                    public MailMessage $mailMessage,
+                    public ?Address $defaultFrom = null,
+                ) {}
 
                 public function envelope(): Envelope
                 {
-                    $from = !empty($this->mailMessage->from)
-                        ? new Address($this->mailMessage->from[0], $this->mailMessage->from[1] ?? null)
-                        : null;
+                    $hasCustomFrom = !empty($this->mailMessage->from[0])
+                        && is_string($this->mailMessage->from[0])
+                        && trim($this->mailMessage->from[0]) !== '';
+
+                    $from = $hasCustomFrom
+                        ? new Address(trim($this->mailMessage->from[0]), $this->mailMessage->from[1] ?? null)
+                        : $this->defaultFrom;
 
                     $replyTo = array_map(
                         fn ($item) => new Address($item[0], $item[1] ?? null),
@@ -213,6 +231,34 @@ class EmailSender
         } catch (\Throwable $e) {
             return $this->handleSendException($e, $email, 'notification');
         }
+    }
+
+    /**
+     * Ambil alamat pengirim global dari konfigurasi Laravel (tanpa hardcode).
+     */
+    private function resolveGlobalFrom(): ?Address
+    {
+        $address = trim((string) config('mail.from.address', ''));
+        if ($address === '' || !filter_var($address, FILTER_VALIDATE_EMAIL)) {
+            return null;
+        }
+
+        $name = config('mail.from.name');
+        $name = is_string($name) && trim($name) !== '' ? trim($name) : null;
+
+        return new Address($address, $name);
+    }
+
+    /**
+     * Periksa apakah Mailable sudah mendefinisikan alamat pengirim sendiri.
+     */
+    private function hasExplicitFrom(Mailable $mailable): bool
+    {
+        if (!empty($mailable->from)) {
+            return true;
+        }
+
+        return method_exists($mailable, 'envelope') && $mailable->envelope()->from !== null;
     }
 
     /**
