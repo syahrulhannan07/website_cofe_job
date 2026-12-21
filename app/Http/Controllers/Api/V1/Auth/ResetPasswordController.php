@@ -31,9 +31,11 @@ class ResetPasswordController extends Controller
             ], 422);
         }
 
+        $email = strtolower(trim((string) $request->input('email')));
+
         // 1. Cek token di database berdasarkan email
         $resetData = DB::table('password_reset_tokens')
-            ->where('email', $request->email)
+            ->where('email', $email)
             ->first();
 
         if (!$resetData || !Hash::check($request->token, $resetData->token)) {
@@ -52,13 +54,20 @@ class ResetPasswordController extends Controller
         }
 
         // 3. Update password pengguna
-        $user = Pengguna::where('email', $request->email)->first();
+        $user = Pengguna::whereRaw('LOWER(email) = ?', [$email])->first();
+        if (!$user) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pengguna tidak ditemukan.'
+            ], 404);
+        }
+
         $user->update([
             'kata_sandi' => Hash::make($request->password)
         ]);
 
         // 4. Hapus token reset
-        DB::table('password_reset_tokens')->where('email', $request->email)->delete();
+        DB::table('password_reset_tokens')->where('email', $email)->delete();
 
         return response()->json([
             'status' => 'success',

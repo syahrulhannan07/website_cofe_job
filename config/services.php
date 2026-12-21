@@ -67,6 +67,7 @@ return [
     'firebase' => [
         // Proyek Firebase yang menerbitkan ID token aplikasi mobile.
         'project_id' => env('FIREBASE_PROJECT_ID', env('VITE_FIREBASE_PROJECT_ID')),
+        'credentials' => env('FIREBASE_CREDENTIALS'),
     ],
 
 ];

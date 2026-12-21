@@ -4,8 +4,9 @@ namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\SendOtpEmailJob;
-use App\Mail\OtpRegistrasiMail;
 use App\Models\Pengguna;
+use App\Services\EmailCircuitBreaker;
+use App\Services\EmailSender;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -57,6 +58,25 @@ class RegistrationOtpController extends Controller
                 $payload['errors'] = ['email' => [$message]];
             }
             return response()->json($payload, $status);
+        }
+
+        // Validasi kelengkapan SMTP lebih awal agar tidak mengantrekan OTP pada mailer yang tidak siap
+        $smtpCheck = app(EmailSender::class)->checkSmtpConfiguration();
+        if (!$smtpCheck['ok']) {
+            Log::error('OTP request rejected: SMTP configuration incomplete', [
+                'email' => $email,
+                'tipe' => $tipe,
+                'missing' => $smtpCheck['missing'],
+            ]);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Layanan pengiriman email OTP belum terkonfigurasi dengan lengkap. Silakan hubungi administrator.',
+                'data' => [
+                    'email' => $email,
+                    'email_status' => 'failed',
+                ],
+            ], 503);
         }
 
         // Rate limit: maksimal 3 permintaan OTP per 15 menit per email (atomic)
@@ -114,26 +134,31 @@ class RegistrationOtpController extends Controller
         try {
             $kodeOtp = (string) random_int(100000, 999999);
 
+            $circuitBreaker = app(EmailCircuitBreaker::class);
+            $isCircuitBreakerPaused = $circuitBreaker->isPaused();
+
             Cache::put($cacheKey, [
                 'hash' => Hash::make($kodeOtp),
                 'attempts' => 0,
                 'sent_at' => now()->timestamp,
                 'email' => $email,
                 'tipe' => $tipe,
-                'status' => 'queued',
+                'status' => $isCircuitBreakerPaused ? 'deferred' : 'queued',
             ], now()->addMinutes(self::TTL_MINUTES));
 
             try {
+                // Jangan hardcode koneksi 'redis' agar environment testing (QUEUE_CONNECTION=sync)
+                // tidak membocorkan job ke Redis lokal. Pada lokal/Docker/production
+                // (QUEUE_CONNECTION=redis), Laravel otomatis meresolusi koneksi Redis.
                 SendOtpEmailJob::dispatch($email, $nama, $kodeOtp, $tipe, self::TTL_MINUTES)
-                    ->onConnection('redis')
                     ->onQueue('emails-critical');
             } catch (\Throwable $e) {
-                // Job dispatch gagal — jangan hapus OTP dari cache, biarkan expired sendiri
                 $data = Cache::get($cacheKey);
                 if (is_array($data)) {
                     $data['status'] = 'dispatch_failed';
                     Cache::put($cacheKey, $data, now()->addMinutes(self::TTL_MINUTES));
                 }
+                Cache::forget($lockKey);
                 Log::error('SendOtpEmailJob dispatch failed', [
                     'email' => $email,
                     'tipe' => $tipe,
@@ -142,14 +167,31 @@ class RegistrationOtpController extends Controller
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Gagal mengantrekan pengiriman OTP. Silakan coba lagi.',
+                    'data' => [
+                        'email' => $email,
+                        'email_status' => 'failed',
+                    ],
                 ], 500);
             }
 
             Cache::forget($lockKey);
 
+            if ($isCircuitBreakerPaused) {
+                return response()->json([
+                    'status' => 'success',
+                    'message' => 'Pengiriman email sedang ditunda sementara. Permintaan OTP telah dimasukkan ke antrean dan akan dikirim setelah layanan email aktif kembali.',
+                    'data' => [
+                        'email' => $email,
+                        'email_status' => 'deferred',
+                        'kadaluarsa_menit' => self::TTL_MINUTES,
+                        'kirim_ulang_detik' => self::RESEND_SECONDS,
+                    ],
+                ], 202);
+            }
+
             return response()->json([
                 'status' => 'success',
-                'message' => 'Kode OTP telah diantrekan untuk dikirim ke email Anda.',
+                'message' => 'Kode OTP telah dimasukkan ke antrean pengiriman email. Silakan cek inbox atau folder spam Anda dalam beberapa saat.',
                 'data' => [
                     'email' => $email,
                     'email_status' => 'queued',

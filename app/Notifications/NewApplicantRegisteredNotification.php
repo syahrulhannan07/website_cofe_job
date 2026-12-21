@@ -7,7 +7,7 @@ use App\Notifications\Channels\CustomDbChannel;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
-use NotificationChannels\Fcm\FcmChannel;
+use App\Notifications\Channels\SafeFcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
 use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -23,7 +23,7 @@ class NewApplicantRegisteredNotification extends Notification implements ShouldQ
 
     public function via($notifiable): array
     {
-        return [CustomDbChannel::class, ProtectedMailChannel::class, FcmChannel::class,];
+        return [CustomDbChannel::class, ProtectedMailChannel::class, SafeFcmChannel::class,];
     }
 
     public function toDatabase($notifiable): array

@@ -59,6 +59,33 @@ services:
       retries: 20
     restart: unless-stopped
 
+  worker-email:
+    image: cofe-job-dev:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ./:/var/www/html
+    env_file:
+      - .env.docker
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command:
+      - php
+      - artisan
+      - queue:work
+      - redis
+      - --queue=emails-critical,emails
+      - --tries=3
+      - --max-time=3600
+      - --sleep=3
+      - --timeout=120
+      - --backoff=30
+    restart: unless-stopped
+
   queue-worker:
     image: cofe-job-dev:local
     build:
@@ -77,6 +104,8 @@ services:
       - php
       - artisan
       - queue:work
+      - redis
+      - --queue=default
       - --tries=3
       - --max-time=3600
       - --sleep=3

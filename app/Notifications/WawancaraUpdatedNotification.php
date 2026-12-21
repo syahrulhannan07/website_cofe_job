@@ -9,7 +9,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use NotificationChannels\Fcm\FcmChannel;
+use App\Notifications\Channels\SafeFcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
 use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 use App\Notifications\Channels\WhatsAppChannel;
@@ -37,7 +37,7 @@ class WawancaraUpdatedNotification extends Notification implements ShouldQueue
 
     public function via($notifiable): array
     {
-        return [CustomDbChannel::class, ProtectedMailChannel::class, FcmChannel::class, WhatsAppChannel::class,];
+        return [CustomDbChannel::class, ProtectedMailChannel::class, SafeFcmChannel::class, WhatsAppChannel::class,];
     }
 
     public function toMail($notifiable): MailMessage

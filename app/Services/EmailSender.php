@@ -2,20 +2,29 @@
 
 namespace App\Services;
 
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Mail\Mailable;
 use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Symfony\Component\Mailer\Exception\TransportException;
 
 class EmailSender
 {
-    private const RESULT_SENT = 'sent';
-    private const RESULT_DEFERRED = 'deferred';
-    private const RESULT_FAILED = 'failed';
+    public const RESULT_SENT = 'sent';
+    public const RESULT_DEFERRED = 'deferred';
+    public const RESULT_FAILED = 'failed';
+
+    public const PRIORITY_CRITICAL = 'critical';
+    public const PRIORITY_NORMAL = 'normal';
+
+    private const PLACEHOLDER_ADDRESSES = [
+        '',
+        'hello@example.com',
+        'akun-gmail-anda@gmail.com',
+        'your-email@gmail.com',
+    ];
 
     public function __construct(
         protected EmailCircuitBreaker $circuitBreaker,
@@ -23,59 +32,68 @@ class EmailSender
     ) {}
 
     /**
+     * Validasi kelengkapan konfigurasi SMTP sebelum mencoba pengiriman nyata.
+     *
+     * @return array{ok: bool, missing: array<int, string>, message?: string}
+     */
+    public function checkSmtpConfiguration(): array
+    {
+        $mailer = (string) config('mail.default', 'log');
+        if ($mailer !== 'smtp') {
+            return ['ok' => true, 'missing' => []];
+        }
+
+        $missing = [];
+        $host = trim((string) config('mail.mailers.smtp.host', ''));
+        $port = (int) config('mail.mailers.smtp.port', 0);
+        $username = trim((string) config('mail.mailers.smtp.username', ''));
+        $password = (string) config('mail.mailers.smtp.password', '');
+        $fromAddress = strtolower(trim((string) config('mail.from.address', '')));
+
+        if ($host === '') {
+            $missing[] = 'MAIL_HOST';
+        }
+        if ($port <= 0) {
+            $missing[] = 'MAIL_PORT';
+        }
+        if ($username === '' || str_starts_with($username, '@') || !filter_var($username, FILTER_VALIDATE_EMAIL)) {
+            $missing[] = 'MAIL_USERNAME';
+        }
+        if (trim($password) === '') {
+            $missing[] = 'MAIL_PASSWORD';
+        }
+        if ($fromAddress === '' || in_array($fromAddress, self::PLACEHOLDER_ADDRESSES, true) || !filter_var($fromAddress, FILTER_VALIDATE_EMAIL)) {
+            $missing[] = 'MAIL_FROM_ADDRESS';
+        }
+
+        if (!empty($missing)) {
+            return [
+                'ok' => false,
+                'missing' => $missing,
+                'message' => 'Konfigurasi SMTP belum lengkap atau masih placeholder: ' . implode(', ', $missing),
+            ];
+        }
+
+        return ['ok' => true, 'missing' => []];
+    }
+
+    /**
      * Kirim email Mailable dengan perlindungan circuit breaker dan rate limiter.
      *
      * @return array{result: string, retry_after?: int}
-     *   result: 'sent' | 'deferred' | 'failed'
      */
-    public function send(string $email, Mailable $mailable): array
+    public function send(string $email, Mailable $mailable, string $priority = self::PRIORITY_CRITICAL): array
     {
-        // 1. Cek circuit breaker — jika paused, jangan kirim
-        if ($this->circuitBreaker->isPaused()) {
-            $reason = $this->circuitBreaker->getReason() ?? 'tidak diketahui';
-            Log::warning('EmailSender: email ditunda karena circuit breaker aktif', [
-                'email' => $email,
-                'reason' => $reason,
-            ]);
-
-            return [
-                'result' => self::RESULT_DEFERRED,
-                'retry_after' => 60,
-            ];
+        if ($guard = $this->checkGuards($email, $priority, 'mailable')) {
+            return $guard;
         }
 
-        // 2. Cek rate limiter global — jika terlampaui, jangan kirim
-        $rateCheck = $this->rateLimiter->check();
-        if (!$rateCheck['allowed']) {
-            Log::warning('EmailSender: email ditunda karena rate limiter global', [
-                'email' => $email,
-                'retry_after' => $rateCheck['retry_after'],
-            ]);
-
-            return [
-                'result' => self::RESULT_DEFERRED,
-                'retry_after' => $rateCheck['retry_after'],
-            ];
-        }
-
-        // 3. Coba kirim email
         try {
             Mail::to($email)->send($mailable);
 
             return ['result' => self::RESULT_SENT];
         } catch (\Throwable $e) {
-            // 4. Jika 550 5.4.5 (batas harian Gmail), aktifkan circuit breaker
-            if ($this->circuitBreaker->isDailyLimitExceeded($e)) {
-                $this->circuitBreaker->pause($this->circuitBreaker->getReason() ?? '550_5_4_5');
-
-                return [
-                    'result' => self::RESULT_DEFERRED,
-                    'retry_after' => 60,
-                ];
-            }
-
-            // 5. Error SMTP lainnya — lempar exception untuk retry normal
-            throw $e;
+            return $this->handleSendException($e, $email, 'mailable');
         }
     }
 
@@ -89,36 +107,13 @@ class EmailSender
         string $email,
         string $name,
         string $subject,
-        string $html
+        string $html,
+        string $priority = self::PRIORITY_CRITICAL
     ): array {
-        // 1. Cek circuit breaker
-        if ($this->circuitBreaker->isPaused()) {
-            Log::warning('EmailSender: email ditunda karena circuit breaker aktif', [
-                'email' => $email,
-                'reason' => $this->circuitBreaker->getReason() ?? 'tidak diketahui',
-            ]);
-
-            return [
-                'result' => self::RESULT_DEFERRED,
-                'retry_after' => 60,
-            ];
+        if ($guard = $this->checkGuards($email, $priority, 'html')) {
+            return $guard;
         }
 
-        // 2. Cek rate limiter global
-        $rateCheck = $this->rateLimiter->check();
-        if (!$rateCheck['allowed']) {
-            Log::warning('EmailSender: email ditunda karena rate limiter global', [
-                'email' => $email,
-                'retry_after' => $rateCheck['retry_after'],
-            ]);
-
-            return [
-                'result' => self::RESULT_DEFERRED,
-                'retry_after' => $rateCheck['retry_after'],
-            ];
-        }
-
-        // 3. Coba kirim email
         try {
             Mail::send([], [], function ($message) use ($email, $name, $subject, $html) {
                 $message->to($email, $name)->subject($subject)->html($html);
@@ -126,18 +121,7 @@ class EmailSender
 
             return ['result' => self::RESULT_SENT];
         } catch (\Throwable $e) {
-            // 4. Jika 550 5.4.5 (batas harian Gmail), aktifkan circuit breaker
-            if ($this->circuitBreaker->isDailyLimitExceeded($e)) {
-                $this->circuitBreaker->pause($this->circuitBreaker->getReason() ?? '550_5_4_5');
-
-                return [
-                    'result' => self::RESULT_DEFERRED,
-                    'retry_after' => 60,
-                ];
-            }
-
-            // 5. Error SMTP lainnya — lempar exception untuk retry normal
-            throw $e;
+            return $this->handleSendException($e, $email, 'html');
         }
     }
 
@@ -145,65 +129,71 @@ class EmailSender
      * Kirim email notifikasi (MailMessage) dengan perlindungan
      * circuit breaker dan rate limiter.
      *
+     * Mendukung baik template view biasa maupun markdown MailMessage standar Laravel
+     * (termasuk ->line(), ->action(), ->markdown()).
+     *
      * @return array{result: string, retry_after?: int}
-     *   result: 'sent' | 'deferred' | 'failed'
      */
-    public function sendNotification(string $email, string $name, MailMessage $mailMessage): array
-    {
-        // 1. Cek circuit breaker
-        if ($this->circuitBreaker->isPaused()) {
-            Log::warning('EmailSender: notifikasi email ditunda karena circuit breaker aktif', [
-                'email' => $email,
-                'reason' => $this->circuitBreaker->getReason() ?? 'tidak diketahui',
-            ]);
-
-            return [
-                'result' => self::RESULT_DEFERRED,
-                'retry_after' => 60,
-            ];
+    public function sendNotification(
+        string $email,
+        string $name,
+        MailMessage $mailMessage,
+        string $priority = self::PRIORITY_NORMAL
+    ): array {
+        if ($guard = $this->checkGuards($email, $priority, 'notification')) {
+            return $guard;
         }
 
-        // 2. Cek rate limiter global
-        $rateCheck = $this->rateLimiter->check();
-        if (!$rateCheck['allowed']) {
-            Log::warning('EmailSender: notifikasi email ditunda karena rate limiter global', [
-                'email' => $email,
-                'retry_after' => $rateCheck['retry_after'],
-            ]);
-
-            return [
-                'result' => self::RESULT_DEFERRED,
-                'retry_after' => $rateCheck['retry_after'],
-            ];
-        }
-
-        // 3. Coba kirim email
         try {
-            $view = $mailMessage->markdown ?: $mailMessage->view;
-
-            // Bangun Mailable yang mencakup konten dari MailMessage
-            $mailable = new class($view, $mailMessage->viewData, $mailMessage->subject) extends Mailable {
-                public $view;
-                public $data;
-                public $subject;
-
-                public function __construct($view, $data, $subject)
-                {
-                    $this->view = $view;
-                    $this->data = $data;
-                    $this->subject = $subject;
-                }
+            $mailer = $mailMessage->mailer ?? null;
+            $mailable = new class($mailMessage) extends Mailable {
+                public function __construct(public MailMessage $mailMessage) {}
 
                 public function envelope(): Envelope
                 {
-                    return new Envelope(subject: $this->subject);
+                    $from = !empty($this->mailMessage->from)
+                        ? new Address($this->mailMessage->from[0], $this->mailMessage->from[1] ?? null)
+                        : null;
+
+                    $replyTo = array_map(
+                        fn ($item) => new Address($item[0], $item[1] ?? null),
+                        $this->mailMessage->replyTo ?? []
+                    );
+                    $cc = array_map(
+                        fn ($item) => new Address($item[0], $item[1] ?? null),
+                        $this->mailMessage->cc ?? []
+                    );
+                    $bcc = array_map(
+                        fn ($item) => new Address($item[0], $item[1] ?? null),
+                        $this->mailMessage->bcc ?? []
+                    );
+
+                    return new Envelope(
+                        from: $from,
+                        replyTo: $replyTo,
+                        cc: $cc,
+                        bcc: $bcc,
+                        subject: $this->mailMessage->subject ?: config('app.name', 'C.A.F.E.'),
+                    );
                 }
 
                 public function content(): Content
                 {
+                    $data = $this->mailMessage->data();
+
+                    if ($this->mailMessage->view) {
+                        $view = $this->mailMessage->view;
+
+                        return new Content(
+                            view: is_array($view) ? ($view['html'] ?? $view[0] ?? null) : $view,
+                            text: is_array($view) ? ($view['text'] ?? $view[1] ?? null) : null,
+                            with: $data,
+                        );
+                    }
+
                     return new Content(
-                        view: $this->view,
-                        data: $this->data,
+                        markdown: $this->mailMessage->markdown ?? 'notifications::email',
+                        with: $data,
                     );
                 }
 
@@ -213,22 +203,97 @@ class EmailSender
                 }
             };
 
-            Mail::to($email, $name)->send($mailable);
+            if (!is_null($mailMessage->priority)) {
+                $mailable->priority($mailMessage->priority);
+            }
+
+            Mail::mailer($mailer)->to($email, $name)->send($mailable);
 
             return ['result' => self::RESULT_SENT];
         } catch (\Throwable $e) {
-            // 4. Jika 550 5.4.5 (batas harian Gmail), aktifkan circuit breaker
-            if ($this->circuitBreaker->isDailyLimitExceeded($e)) {
-                $this->circuitBreaker->pause($this->circuitBreaker->getReason() ?? '550_5_4_5');
-
-                return [
-                    'result' => self::RESULT_DEFERRED,
-                    'retry_after' => 60,
-                ];
-            }
-
-            // 5. Error SMTP lainnya — lempar exception untuk retry normal
-            throw $e;
+            return $this->handleSendException($e, $email, 'notification');
         }
+    }
+
+    /**
+     * Periksa circuit breaker, kelengkapan SMTP, dan rate limiter (tepat 1x per email).
+     *
+     * @return array{result: string, retry_after: int}|null
+     */
+    private function checkGuards(string $email, string $priority, string $context): ?array
+    {
+        if ($this->circuitBreaker->isPaused()) {
+            Log::warning('EmailSender: email ditunda karena circuit breaker aktif', [
+                'email' => $email,
+                'context' => $context,
+                'priority' => $priority,
+                'reason' => $this->circuitBreaker->getReason() ?? 'tidak diketahui',
+            ]);
+
+            return [
+                'result' => self::RESULT_DEFERRED,
+                'retry_after' => 60,
+            ];
+        }
+
+        $smtpConfig = $this->checkSmtpConfiguration();
+        if (!$smtpConfig['ok']) {
+            Log::error('EmailSender: konfigurasi SMTP tidak lengkap', [
+                'email' => $email,
+                'context' => $context,
+                'missing' => $smtpConfig['missing'],
+                'mailer' => config('mail.default'),
+                'host' => config('mail.mailers.smtp.host'),
+                'port' => config('mail.mailers.smtp.port'),
+            ]);
+
+            throw new \RuntimeException($smtpConfig['message']);
+        }
+
+        $rateCheck = $this->rateLimiter->check($priority);
+        if (!$rateCheck['allowed']) {
+            Log::warning('EmailSender: email ditunda karena rate limiter global', [
+                'email' => $email,
+                'context' => $context,
+                'priority' => $priority,
+                'retry_after' => $rateCheck['retry_after'],
+            ]);
+
+            return [
+                'result' => self::RESULT_DEFERRED,
+                'retry_after' => $rateCheck['retry_after'],
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{result: string, retry_after: int}
+     */
+    private function handleSendException(\Throwable $e, string $email, string $context): array
+    {
+        if ($this->circuitBreaker->isDailyLimitExceeded($e)) {
+            $this->rateLimiter->releaseSlot();
+            $this->circuitBreaker->pause($this->circuitBreaker->getReason() ?? '550_5_4_5');
+
+            return [
+                'result' => self::RESULT_DEFERRED,
+                'retry_after' => 60,
+            ];
+        }
+
+        Log::error('EmailSender: pengiriman SMTP gagal', [
+            'email' => $email,
+            'context' => $context,
+            'mailer' => config('mail.default'),
+            'host' => config('mail.mailers.smtp.host'),
+            'port' => config('mail.mailers.smtp.port'),
+            'scheme' => config('mail.mailers.smtp.scheme'),
+            'exception_class' => get_class($e),
+            'error' => $e->getMessage(),
+        ]);
+
+        throw $e;
     }
 }

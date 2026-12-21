@@ -71,6 +71,7 @@ class ForgotPasswordController extends Controller
         if ($userExists) {
             $token = Str::random(64);
 
+            $tokenStored = false;
             try {
                 DB::table('password_reset_tokens')->updateOrInsert(
                     ['email' => $email],
@@ -79,6 +80,7 @@ class ForgotPasswordController extends Controller
                         'created_at' => Carbon::now(),
                     ]
                 );
+                $tokenStored = true;
             } catch (\Throwable $e) {
                 Log::error('Reset password token storage failed', [
                     'email' => $email,
@@ -86,17 +88,21 @@ class ForgotPasswordController extends Controller
                 ]);
             }
 
-            $resetLink = url('/atur-ulang-sandi?token=' . $token . '&email=' . urlencode($email));
+            if ($tokenStored) {
+                $resetLink = url('/atur-ulang-sandi?token=' . $token . '&email=' . urlencode($email));
 
-            try {
-                SendResetPasswordEmailJob::dispatch($email, $token, $resetLink)
-                    ->onConnection('redis')
-                    ->onQueue('emails-critical');
-            } catch (\Throwable $e) {
-                Log::error('SendResetPasswordEmailJob dispatch failed', [
-                    'email' => $email,
-                    'exception' => $e->getMessage(),
-                ]);
+                try {
+                    // Jangan hardcode koneksi 'redis' agar environment testing (QUEUE_CONNECTION=sync)
+                    // tidak membocorkan job ke Redis lokal. Pada lokal/Docker/production
+                    // (QUEUE_CONNECTION=redis), Laravel otomatis meresolusi koneksi Redis.
+                    SendResetPasswordEmailJob::dispatch($email, $token, $resetLink)
+                        ->onQueue('emails-critical');
+                } catch (\Throwable $e) {
+                    Log::error('SendResetPasswordEmailJob dispatch failed', [
+                        'email' => $email,
+                        'exception' => $e->getMessage(),
+                    ]);
+                }
             }
         }
 

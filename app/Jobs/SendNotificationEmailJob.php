@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Services\EmailCircuitBreaker;
-use App\Services\EmailRateLimiter;
 use App\Services\EmailSender;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -22,6 +21,7 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
     public int $tries = 3;
     public int $timeout = 120;
     public int $maxExceptions = 3;
+    public array $backoff = [30, 60, 120];
 
     public $notifiable;
     public $notification;
@@ -32,17 +32,36 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
         $this->notification = $notification;
     }
 
+    /**
+     * Izinkan penundaan akibat circuit breaker/rate limiter hingga 24 jam
+     * tanpa menghabiskan kuota 3 exception untuk error SMTP nyata.
+     */
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addHours(24);
+    }
+
     public function handle(): void
     {
         $emailSender = app(EmailSender::class);
         $circuitBreaker = app(EmailCircuitBreaker::class);
-        $rateLimiter = app(EmailRateLimiter::class);
 
-        // 1. Cek circuit breaker — jika paused, release tanpa mengkonsumsi attempts
+        $email = method_exists($this->notifiable, 'routeNotificationFor')
+            ? $this->notifiable->routeNotificationFor('mail', $this->notification)
+            : ($this->notifiable->email ?? null);
+
+        if (empty($email) || !is_string($email)) {
+            Log::warning('Notifikasi email dilewati karena alamat email tidak tersedia', [
+                'notification' => get_class($this->notification),
+            ]);
+            return;
+        }
+
+        // 1. Cek circuit breaker — jika paused, release tanpa menambah counter rate limiter
         if ($circuitBreaker->isPaused()) {
             $reason = $circuitBreaker->getReason() ?? 'tidak diketahui';
             Log::warning('Notifikasi email ditunda karena circuit breaker aktif', [
-                'email' => $this->notifiable->email ?? 'unknown',
+                'email' => $email,
                 'reason' => $reason,
                 'notification' => get_class($this->notification),
             ]);
@@ -51,33 +70,24 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
             return;
         }
 
-        // 2. Cek rate limiter global — jika terlampaui, release tanpa mengkonsumsi attempts
-        $rateCheck = $rateLimiter->check();
-        if (!$rateCheck['allowed']) {
-            Log::warning('Notifikasi email ditunda karena rate limiter global', [
-                'email' => $this->notifiable->email ?? 'unknown',
-                'retry_after' => $rateCheck['retry_after'],
-                'notification' => get_class($this->notification),
-            ]);
-
-            $this->release($rateCheck['retry_after'] ?? 60);
-            return;
-        }
-
-        // 3. Bangun MailMessage dari notifikasi
+        // 2. Bangun MailMessage dari notifikasi
         $mailMessage = $this->notification->toMail($this->notifiable);
 
         if (!$mailMessage instanceof MailMessage) {
             return;
         }
 
-        $email = $this->notifiable->email;
         $name = $this->notifiable->nama_pengguna ?? $this->notifiable->name ?? 'User';
 
-        // 4. Kirim email via EmailSender
-        $result = $emailSender->sendNotification($email, $name, $mailMessage);
+        // 3. Kirim email via EmailSender (rate limiter & validasi SMTP dicek tepat 1x di dalam EmailSender)
+        $result = $emailSender->sendNotification(
+            $email,
+            $name,
+            $mailMessage,
+            EmailSender::PRIORITY_NORMAL,
+        );
 
-        if ($result['result'] === 'deferred') {
+        if ($result['result'] === EmailSender::RESULT_DEFERRED) {
             $this->release($result['retry_after'] ?? 60);
             return;
         }
@@ -87,6 +97,7 @@ class SendNotificationEmailJob implements ShouldQueue, ShouldBeEncrypted
     {
         Log::error('SendNotificationEmailJob gagal setelah semua retry', [
             'notification' => get_class($this->notification),
+            'exception_class' => get_class($e),
             'exception' => $e->getMessage(),
         ]);
     }

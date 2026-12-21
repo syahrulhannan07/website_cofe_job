@@ -10,58 +10,69 @@ class EmailRateLimiter
     private const KEY_GLOBAL_PER_MINUTE = 'rl:email:global:minute:';
     private const KEY_GLOBAL_PER_DAY = 'rl:email:global:day:';
 
+    // Batas global (berlaku untuk email prioritas tinggi seperti OTP & reset password)
     private const LIMIT_PER_MINUTE = 5;
     private const LIMIT_PER_DAY = 300;
 
+    // Batas email notifikasi biasa agar menyisakan cadangan kuota bagi OTP & reset password
+    private const NORMAL_LIMIT_PER_MINUTE = 4;
+    private const NORMAL_LIMIT_PER_DAY = 250;
+
     /**
-     * Cek apakah pengiriman email melebihi batas global.
+     * Cek dan catat satu kuota pengiriman email global.
      *
-     * @return array{allowed: bool, remaining_minute: int, remaining_day: int, retry_after: int}
+     * Satu email hanya boleh memanggil method ini satu kali (melalui EmailSender).
+     * Jika ditolak oleh rate limiter, counter dikembalikan agar retry tidak menguras kuota.
+     *
+     * @param  string  $priority  'critical' (OTP/reset password) atau 'normal' (notifikasi)
+     * @return array{allowed: bool, remaining_minute: int, remaining_day: int, retry_after: int, priority: string}
      */
-    public function check(): array
+    public function check(string $priority = 'critical'): array
     {
         $now = now();
         $minuteKey = self::KEY_GLOBAL_PER_MINUTE . $now->format('Y-m-d-H-i');
         $dayKey = self::KEY_GLOBAL_PER_DAY . $now->format('Y-m-d');
 
+        $isNormal = $priority === 'normal';
+        $minuteLimit = $isNormal ? self::NORMAL_LIMIT_PER_MINUTE : self::LIMIT_PER_MINUTE;
+        $dayLimit = $isNormal ? self::NORMAL_LIMIT_PER_DAY : self::LIMIT_PER_DAY;
+
         // Inisialisasi counter jika belum ada (atomic via Cache::add)
-        $minuteInitialized = Cache::add($minuteKey, 0, 60);
-        $dayInitialized = Cache::add($dayKey, 0, 86400);
+        Cache::add($minuteKey, 0, 60);
+        Cache::add($dayKey, 0, 86400);
 
-        // Increment counter (atomic via Cache::increment)
-        $minuteCount = (int) Cache::increment($minuteKey) - ($minuteInitialized ? 1 : 0);
-        $dayCount = (int) Cache::increment($dayKey) - ($dayInitialized ? 1 : 0);
+        $minuteCount = (int) Cache::increment($minuteKey);
+        $dayCount = (int) Cache::increment($dayKey);
 
-        // Perbaikan: Cache::increment mengembalikan nilai baru setelah increment.
-        // Jika baru diinisialisasi (add berhasil), increment akan membuatnya 1,
-        // tapi kita ingin menghitung pemanggilan saat ini sebagai 1.
-        // Jika tidak diinisialisasi, increment menambah nilai yang sudah ada.
-        if ($minuteInitialized) {
-            $minuteCount = 1;
-        }
-        if ($dayInitialized) {
-            $dayCount = 1;
+        $allowed = $minuteCount <= $minuteLimit && $dayCount <= $dayLimit;
+
+        if (!$allowed) {
+            // Kembalikan counter karena email ini tidak jadi dikirim
+            $this->safeDecrement($minuteKey);
+            $this->safeDecrement($dayKey);
+            $minuteCount = max(0, $minuteCount - 1);
+            $dayCount = max(0, $dayCount - 1);
         }
 
-        $allowed = $minuteCount <= self::LIMIT_PER_MINUTE && $dayCount <= self::LIMIT_PER_DAY;
+        $remainingMinute = max(0, $minuteLimit - $minuteCount);
+        $remainingDay = max(0, $dayLimit - $dayCount);
 
-        $remainingMinute = max(0, self::LIMIT_PER_MINUTE - $minuteCount);
-        $remainingDay = max(0, self::LIMIT_PER_DAY - $dayCount);
-
-        // Hitung waktu tunggu sampai menit berikutnya jika limit per menit terlampaui
         $retryAfter = 0;
         if (!$allowed) {
-            $nextMinute = $now->copy()->addMinute()->startOfMinute();
-            $retryAfter = (int) $now->diffInSeconds($nextMinute);
-            if ($retryAfter < 1) {
-                $retryAfter = 1;
+            if ($dayCount >= $dayLimit) {
+                $nextDay = $now->copy()->addDay()->startOfDay();
+                $retryAfter = max(60, (int) $now->diffInSeconds($nextDay));
+            } else {
+                $nextMinute = $now->copy()->addMinute()->startOfMinute();
+                $retryAfter = max(1, (int) $now->diffInSeconds($nextMinute));
             }
-        }
 
-        if (!$allowed) {
             Log::warning('Rate limiter email global terlampaui', [
+                'priority' => $priority,
                 'minute_count' => $minuteCount,
+                'minute_limit' => $minuteLimit,
                 'day_count' => $dayCount,
+                'day_limit' => $dayLimit,
                 'retry_after' => $retryAfter,
             ]);
         }
@@ -71,22 +82,63 @@ class EmailRateLimiter
             'remaining_minute' => $remainingMinute,
             'remaining_day' => $remainingDay,
             'retry_after' => $retryAfter,
+            'priority' => $priority,
         ];
     }
 
     /**
-     * Ambil batas per menit.
+     * Kembalikan satu slot kuota jika pengiriman dibatalkan sebelum diterima SMTP.
      */
+    public function releaseSlot(): void
+    {
+        $now = now();
+        $this->safeDecrement(self::KEY_GLOBAL_PER_MINUTE . $now->format('Y-m-d-H-i'));
+        $this->safeDecrement(self::KEY_GLOBAL_PER_DAY . $now->format('Y-m-d'));
+    }
+
+    /**
+     * Ambil snapshot pemakaian kuota saat ini tanpa menambah counter.
+     *
+     * @return array{minute_count: int, day_count: int, limit_per_minute: int, limit_per_day: int, normal_limit_per_minute: int, normal_limit_per_day: int}
+     */
+    public function getUsageSnapshot(): array
+    {
+        $now = now();
+
+        return [
+            'minute_count' => (int) Cache::get(self::KEY_GLOBAL_PER_MINUTE . $now->format('Y-m-d-H-i'), 0),
+            'day_count' => (int) Cache::get(self::KEY_GLOBAL_PER_DAY . $now->format('Y-m-d'), 0),
+            'limit_per_minute' => self::LIMIT_PER_MINUTE,
+            'limit_per_day' => self::LIMIT_PER_DAY,
+            'normal_limit_per_minute' => self::NORMAL_LIMIT_PER_MINUTE,
+            'normal_limit_per_day' => self::NORMAL_LIMIT_PER_DAY,
+        ];
+    }
+
     public function getLimitPerMinute(): int
     {
         return self::LIMIT_PER_MINUTE;
     }
 
-    /**
-     * Ambil batas per hari.
-     */
     public function getLimitPerDay(): int
     {
         return self::LIMIT_PER_DAY;
+    }
+
+    public function getNormalLimitPerMinute(): int
+    {
+        return self::NORMAL_LIMIT_PER_MINUTE;
+    }
+
+    public function getNormalLimitPerDay(): int
+    {
+        return self::NORMAL_LIMIT_PER_DAY;
+    }
+
+    private function safeDecrement(string $key): void
+    {
+        if ((int) Cache::get($key, 0) > 0) {
+            Cache::decrement($key);
+        }
     }
 }

@@ -9,7 +9,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use NotificationChannels\Fcm\FcmChannel;
+use App\Notifications\Channels\SafeFcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
 use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
@@ -27,7 +27,7 @@ class WawancaraConfirmedNotification extends Notification implements ShouldQueue
     public function via($notifiable): array
     {
         // Kirim ke database (web/mobile) dan mail
-        return [CustomDbChannel::class, ProtectedMailChannel::class, FcmChannel::class,];
+        return [CustomDbChannel::class, ProtectedMailChannel::class, SafeFcmChannel::class,];
     }
 
     public function viaConnections(): array

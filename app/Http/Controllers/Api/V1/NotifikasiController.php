@@ -76,9 +76,9 @@ class NotifikasiController extends Controller
 
     public function updateFcmToken(Request $request)
     {
-        // Validasi input dari Flutter
+        // Validasi input dari Flutter (sesuai panjang kolom VARCHAR(255) di tabel pengguna)
         $request->validate([
-            'fcm_token' => 'required|string',
+            'fcm_token' => 'required|string|max:255',
         ]);
 
         // Mengambil data pengguna yang sedang login berdasarkan JWT token
@@ -90,7 +90,7 @@ class NotifikasiController extends Controller
 
         // Update kolom fcm_token di tabel pengguna
         $user->update([
-            'fcm_token' => $request->fcm_token
+            'fcm_token' => trim((string) $request->fcm_token),
         ]);
 
         return $this->successResponse(null, 'Token FCM berhasil diperbarui');
