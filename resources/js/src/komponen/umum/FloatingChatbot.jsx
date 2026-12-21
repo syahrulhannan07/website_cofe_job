@@ -145,22 +145,22 @@ const FloatingChatbot = ({ isLoggedIn, userRole }) => {
 
   return (
     <>
-      {/* Backdrop di bawah Navbar (z-[60]) dan di belakang jendela chatbot (z-50) */}
+      {/* Layering: dropdown halaman (z-50) < backdrop (z-[55]) < CafeBot (z-[58]) < Navbar (z-[60]) < modal (z-[100]) < BottomNav mobile (z-[1100]) */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-[45] bg-black/20 backdrop-blur-[2px] md:bg-black/15"
+          className="fixed inset-0 z-[55] bg-black/20 backdrop-blur-[2px] md:bg-black/15"
           onClick={() => setIsOpen(false)}
           aria-hidden="true"
         />
       )}
 
-      {/* Floating Chatbot Popup */}
+      {/* Floating Chatbot Popup — batas tinggi dinamis diatur via .chatbot-popup di app.css berbasis --navbar-height */}
       {isOpen && (
         <section
           role="dialog"
           aria-modal="false"
           aria-label="Jendela Bantuan AI CafeBot"
-          className="chatbot-popup fixed right-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-50 w-[calc(100vw-32px)] max-w-[400px] h-[min(500px,calc(100dvh-11.25rem-env(safe-area-inset-bottom)))] md:right-6 md:bottom-[6.25rem] md:w-[390px] md:max-w-[calc(100vw-48px)] md:h-[520px] md:max-h-[calc(100dvh-13rem)] flex flex-col bg-[#F3EDE6] rounded-[18px] shadow-[0_20px_50px_rgba(75,46,43,0.28)] border border-[#C69C6D]/40 overflow-hidden animate-chatbot-slide-up"
+          className="chatbot-popup fixed right-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-[58] w-[calc(100vw-32px)] max-w-[400px] md:right-6 md:bottom-[6.25rem] md:w-[390px] md:max-w-[calc(100vw-48px)] flex flex-col bg-[#F3EDE6] rounded-[18px] shadow-[0_20px_50px_rgba(75,46,43,0.28)] border border-[#C69C6D]/40 overflow-hidden animate-chatbot-slide-up"
         >
           {/* Header */}
           <div className="shrink-0 h-[68px] px-4 flex items-center justify-between gap-3 bg-[#4B2E2B] text-[#F3EDE6] border-b border-[#C69C6D]/35">
@@ -273,7 +273,7 @@ const FloatingChatbot = ({ isLoggedIn, userRole }) => {
 
       {/* Launcher Button + Tooltip */}
       <div
-        className={`fixed right-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-50 md:right-6 md:bottom-6 ${
+        className={`fixed right-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-[58] md:right-6 md:bottom-6 ${
           isOpen ? 'hidden md:flex' : 'flex'
         } items-end`}
       >

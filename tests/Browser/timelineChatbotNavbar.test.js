@@ -31,6 +31,7 @@ before(async () => {
                 import { createRoot } from 'react-dom/client';
                 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
                 import TataLetakUtama from '/resources/js/src/tata-letak/TataLetakUtama.jsx';
+                import Lowongan from '/resources/js/src/halaman/lowongan/index.jsx';
                 import DetailStatusLamaran from '/resources/js/src/halaman/status_lamaran/DetailStatusLamaran.jsx';
                 import { PenyediaInteraksi } from '/resources/js/src/komponen/umum/PenyediaInteraksi.jsx';
 
@@ -57,8 +58,9 @@ before(async () => {
                         element: React.createElement(TataLetakUtama),
                         children: [
                             { index: true, element: React.createElement(filler('Beranda')) },
-                            { path: 'lowongan', element: React.createElement(filler('Lowongan')) },
+                            { path: 'lowongan', element: React.createElement(Lowongan) },
                             { path: 'perusahaan', element: React.createElement(filler('Perusahaan')) },
+                            { path: 'profil', element: React.createElement(filler('Profil')) },
                             { path: 'status-lamaran', element: React.createElement(filler('Status Lamaran')) },
                             { path: 'status-lamaran/:id', element: React.createElement(DetailStatusLamaran) },
                         ],
@@ -112,6 +114,20 @@ async function setupMockApi(page) {
         }
         if (path.endsWith('/pelamar/profil')) {
             return route.fulfill({ json: { status: 'success', data: { nama_lengkap: 'Pelamar Uji' } } });
+        }
+        if (path.endsWith('/lowongan')) {
+            const data = Array.from({ length: 12 }, (_, idx) => ({
+                id: idx + 1,
+                posisi: `Barista ${idx + 1}`,
+                nama_kafe: `Kafe Uji ${idx + 1}`,
+                lokasi: idx % 2 === 0 ? 'Cabang Indramayu Kota' : 'Jalan Karanganyar Indramayu',
+                kecamatan: idx % 2 === 0 ? 'Indramayu' : 'Sindang',
+                gaji_min: 1800000,
+                gaji_max: 2500000,
+                tipe_pekerjaan: 'Full Time',
+                logo: null,
+            }));
+            return route.fulfill({ json: { status: 'success', data } });
         }
         if (path.endsWith('/chatbot/ask')) {
             const body = route.request().postDataJSON();
@@ -187,9 +203,18 @@ for (const vp of [
             await page.waitForTimeout(300);
             const chatBox = await dialog.boundingBox();
             const chatZ = await dialog.evaluate((el) => Number(getComputedStyle(el).zIndex));
+            const backdropZ = await page.locator('[aria-hidden="true"].fixed.inset-0').evaluate((el) => Number(getComputedStyle(el).zIndex));
+            const cssNavHeight = await page.evaluate(() =>
+                parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--navbar-height'))
+            );
             assert.ok(navZ > chatZ, `Navbar z-index (${navZ}) harus > Chatbot z-index (${chatZ})`);
+            assert.ok(chatZ > backdropZ, `Chatbot z-index (${chatZ}) harus > Backdrop z-index (${backdropZ})`);
             assert.ok(
-                chatBox.y >= navBox.y + navBox.height + 8,
+                Math.abs(cssNavHeight - Math.ceil(navBox.y + navBox.height)) <= 1,
+                `--navbar-height (${cssNavHeight}) tidak sesuai navBottom (${navBox.y + navBox.height})`
+            );
+            assert.ok(
+                chatBox.y >= navBox.y + navBox.height + 14,
                 `Chatbot tumpang tindih dengan navbar: chatTop=${chatBox.y}, navBottom=${navBox.y + navBox.height}`
             );
 
@@ -272,17 +297,76 @@ test('detail status lamaran menampilkan format DD MMMM YYYY - HH.mm WIB dari sum
     }
 });
 
-test('navbar konsisten pada rute /, /lowongan, /perusahaan, /status-lamaran', async () => {
-    const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+test('navbar konsisten pada rute /, /lowongan, /perusahaan, /status-lamaran, /profil tanpa overlap & error console', async () => {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 600 } });
     const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+    page.on('console', (msg) => {
+        if (msg.type() === 'error') {
+            const text = msg.text();
+            if (!text.includes('ERR_FAILED') && !text.includes('Failed to load resource')) {
+                errors.push(`console.error: ${text}`);
+            }
+        }
+    });
     try {
         await setupMockApi(page);
-        for (const path of ['/', '/lowongan', '/perusahaan', '/status-lamaran']) {
+        for (const path of ['/', '/lowongan', '/perusahaan', '/status-lamaran', '/profil']) {
             await page.goto(`${baseURL}/ui-audit?path=${path}`);
-            const navs = page.locator('nav.navigasi-utama');
-            await expect(navs).toHaveCount(1);
-            await expect(navs).toBeVisible();
+            const nav = page.locator('nav.navigasi-utama');
+            await expect(nav).toHaveCount(1);
+            await expect(nav).toBeVisible();
+
+            if (path === '/lowongan') {
+                await expect(page.getByRole('heading', { name: 'Temukan Karir Impian Anda' })).toBeVisible();
+            }
+
+            const maxScroll = await page.evaluate(() => Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
+            const positions = [0, Math.floor(maxScroll / 2), maxScroll];
+
+            for (const y of positions) {
+                await page.evaluate((pos) => window.scrollTo(0, pos), y);
+                await page.waitForTimeout(150);
+
+                // Verifikasi saat CafeBot tertutup
+                const navBox = await nav.boundingBox();
+                const cssNavHeight = await page.evaluate(() =>
+                    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--navbar-height'))
+                );
+                assert.ok(
+                    Math.abs(cssNavHeight - Math.ceil(navBox.y + navBox.height)) <= 1,
+                    `--navbar-height (${cssNavHeight}) tidak sesuai navBottom (${navBox.y + navBox.height}) di ${path} scroll=${y}`
+                );
+
+                // Buka CafeBot dan verifikasi tidak tumpang tindih dengan navbar
+                await page.getByRole('button', { name: 'Buka bantuan AI - CafeBot' }).click();
+                const dialog = page.getByRole('dialog', { name: 'Jendela Bantuan AI CafeBot' });
+                await expect(dialog).toBeVisible();
+                await page.waitForTimeout(260);
+
+                const chatBox = await dialog.boundingBox();
+                assert.ok(
+                    chatBox.y >= navBox.y + navBox.height + 14,
+                    `Header CafeBot terlalu dekat/menabrak navbar di ${path} scroll=${y}: chatTop=${chatBox.y}, navBottom=${navBox.y + navBox.height}`
+                );
+
+                const titleEl = dialog.getByText('Bantuan AI - CafeBot');
+                await expect(titleEl).toBeVisible();
+                const titleBox = await titleEl.boundingBox();
+                const hitTag = await page.evaluate(({ x, y: py }) => {
+                    const el = document.elementFromPoint(x, py);
+                    return el ? el.closest('[role="dialog"]')?.getAttribute('aria-label') || el.tagName : 'NONE';
+                }, { x: titleBox.x + 10, y: titleBox.y + titleBox.height / 2 });
+                assert.equal(hitTag, 'Jendela Bantuan AI CafeBot', `Judul CafeBot tertutup elemen lain (${hitTag}) di ${path} scroll=${y}`);
+
+                const closeBtn = dialog.getByRole('button', { name: 'Tutup chatbot' });
+                await expect(closeBtn).toBeVisible();
+                await closeBtn.click();
+                await expect(dialog).toBeHidden();
+            }
         }
+        assert.deepEqual(errors, [], `Ditemukan error console/page: ${errors.join('; ')}`);
     } finally {
         await context.close();
     }

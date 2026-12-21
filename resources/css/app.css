@@ -18,6 +18,28 @@
   --radius-card: 20px;
 }
 
+:root {
+  --navbar-height: 68px;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --navbar-height: 88px;
+  }
+}
+
+.chatbot-popup {
+  height: 500px;
+  max-height: calc(100dvh - var(--navbar-height, 68px) - 6.75rem - env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .chatbot-popup {
+    height: 520px;
+    max-height: calc(100dvh - var(--navbar-height, 88px) - 7.25rem);
+  }
+}
+
 @layer base {
   :focus-visible {
     outline: 2px solid #c69c6d !important;

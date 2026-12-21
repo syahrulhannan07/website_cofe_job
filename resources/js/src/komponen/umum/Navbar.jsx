@@ -59,6 +59,8 @@ const Navbar = () => {
   const dropdownRef = useRef(null);
   const mobileDropdownRef = useRef(null);
   const gearRef = useRef(null);
+  const desktopNavRef = useRef(null);
+  const mobileHeaderRef = useRef(null);
   const avatarFetchedForTokenRef = useRef(null);
   const [showGearMenu, setShowGearMenu] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -149,6 +151,39 @@ const Navbar = () => {
       window.removeEventListener('scroll', handleScroll);
     };
   }, []);
+
+  useEffect(() => {
+    const updateNavbarHeight = () => {
+      const desktopRect = desktopNavRef.current?.getBoundingClientRect();
+      const mobileRect = mobileHeaderRef.current?.getBoundingClientRect();
+      const activeRect = desktopRect && desktopRect.height > 0
+        ? desktopRect
+        : (mobileRect && mobileRect.height > 0 ? mobileRect : null);
+
+      if (activeRect) {
+        const bottom = Math.ceil(activeRect.bottom);
+        document.documentElement.style.setProperty('--navbar-height', `${bottom}px`);
+      }
+    };
+
+    updateNavbarHeight();
+
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updateNavbarHeight)
+      : null;
+
+    if (resizeObserver) {
+      if (desktopNavRef.current) resizeObserver.observe(desktopNavRef.current);
+      if (mobileHeaderRef.current) resizeObserver.observe(mobileHeaderRef.current);
+    }
+
+    window.addEventListener('resize', updateNavbarHeight, { passive: true });
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', updateNavbarHeight);
+      document.documentElement.style.removeProperty('--navbar-height');
+    };
+  }, [isScrolled]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -262,7 +297,7 @@ const Navbar = () => {
     <>
     {/* Desktop navigation - visible on md+ only */}
     <div className="wadah-navbar hidden md:flex w-full justify-center px-4">
-      <nav className={`navigasi-utama flex items-center justify-between w-[calc(100%-2rem)] max-w-5xl min-h-[56px] md:min-h-[64px] rounded-full ${isScrolled ? 'bg-[#f3ede6] text-[#4b2e2b] shadow-lg shadow-[#4b2e2b]/20 border border-[#4b2e2b]/10' : 'bg-[#4b2e2b] text-[#f3ede6] shadow-lg shadow-[#4b2e2b]/30'} px-6 md:px-10 gap-2 md:gap-0 fixed top-4 md:top-6 z-[60] left-1/2 -translate-x-1/2 transition-colors duration-300 ease-in-out`}>
+      <nav ref={desktopNavRef} className={`navigasi-utama flex items-center justify-between w-[calc(100%-2rem)] max-w-5xl min-h-[56px] md:min-h-[64px] rounded-full ${isScrolled ? 'bg-[#f3ede6] text-[#4b2e2b] shadow-lg shadow-[#4b2e2b]/20 border border-[#4b2e2b]/10' : 'bg-[#4b2e2b] text-[#f3ede6] shadow-lg shadow-[#4b2e2b]/30'} px-6 md:px-10 gap-2 md:gap-0 fixed top-4 md:top-6 z-[60] left-1/2 -translate-x-1/2 transition-colors duration-300 ease-in-out`}>
 
         <div className="grup-kiri flex items-center gap-3 md:gap-8 flex-1 min-w-0 justify-start">
           <div className="area-logo flex flex-col items-center justify-center w-[32px] h-[40px] md:w-[40px] md:h-[48px] shrink-0">
@@ -412,6 +447,7 @@ const Navbar = () => {
 
     {/* Mobile compact floating top bar - visible on < 768px only */}
     <header
+      ref={mobileHeaderRef}
       aria-label="Navigasi atas mobile"
       className="fixed top-3 left-4 right-4 z-[60] md:hidden h-14 max-h-14 min-h-[56px] rounded-2xl bg-[#4B2E2B] px-4 shadow-lg flex items-center justify-between"
     >
